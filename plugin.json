@@ -1,0 +1,12 @@
+{
+  "name": "pass-on",
+  "displayName": "Pass On",
+  "description": "Hot session handoff and cross-project working memory for AI coding agents. Relay long chats into fresh windows without losing progress — zero dependencies.",
+  "version": "0.2.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Pass On 面板，扫描并查看我最近真实的交接任务与接力链",
+    "这个窗口太长了，帮我整理当前进度并换个新窗口继续",
+    "看看本项目近期未收尾的任务，接着上次的进度继续做"
+  ]
+}

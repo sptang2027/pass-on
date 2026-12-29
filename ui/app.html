@@ -1,0 +1,2544 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="apollo" data-host-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pass On</title>
+  <style>
+    :root {
+      --font-ui: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif);
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --paper-grain: radial-gradient(rgba(30, 32, 36, 0.036) 1px, transparent 0);
+      --radius-shell: 16px;
+      --radius-card: 10px;
+      --radius-ctl: 8px;
+      --ease: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+
+      /* Theme 1: Apollo Console (Default) */
+      --bg-outer: #8E8B82;
+      --bg-shell: #B5B1A6;
+      --bg-header: #D79C3B;
+      --bg-card: #EBE6D8;
+      --bg-card-active: #F4EFE0;
+      --bg-card-hover: #F1ECDE;
+      --bg-panel: #232D30;
+      --bg-panel-sub: #1A2225;
+      --bg-input: #232D30;
+      --bg-btn-sec: rgba(250, 244, 224, 0.56);
+      --bg-btn-sec-hover: rgba(250, 244, 224, 0.85);
+      --fg-ctl-sec: #23221E;
+      --bg-tag: #2D6E96;
+      --bg-chip-dark: #232D30;
+      --fg-main: #23221E;
+      --fg-muted: #4C483F;
+      --fg-header: #23221E;
+      --fg-panel: #ECEFE9;
+      --fg-panel-muted: #B6C2BC;
+      --fg-input: #FAF4E0;
+      --fg-placeholder: rgba(132, 238, 178, 0.78);
+      --fg-tag: #FAF4E0;
+      --fg-chip-dark: #6CE8A4;
+      --fg-panel-accent: #6CE8A4;
+      --fg-accent-ink: #FAF4E0;
+      --accent: #D46B43;
+      --accent-hover: #BE5B35;
+      --highlight: #2D6E96;
+      --relay-ok: #6CE8A4;
+      --relay-warn: #D46B43;
+      --border-strong: #3C3A34;
+      --border-soft: rgba(60, 58, 52, 0.38);
+      --border-panel: rgba(235, 230, 216, 0.24);
+      --shadow-shell: inset 0 2px 0 rgba(255, 252, 235, 0.48), 0 12px 28px rgba(24, 24, 20, 0.28);
+      --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      --shadow-btn: 0 2px 0 #3C3A34;
+      --ok-bg: rgba(108, 232, 164, 0.18);
+      --ok-fg: #6CE8A4;
+      --err-bg: rgba(212, 107, 67, 0.20);
+      --err-fg: #9D3A17;
+      --err-panel-fg: #FFB599;
+    }
+
+    html[data-theme="apollo"][data-host-theme="dark"] {
+      --bg-outer: #1E1E1B;
+      --bg-shell: #2D2C27;
+      --bg-header: #B98229;
+      --bg-card: #3A3831;
+      --bg-card-active: #444239;
+      --bg-card-hover: #403E36;
+      --bg-panel: #1C2527;
+      --bg-panel-sub: #141B1D;
+      --bg-input: #1C2527;
+      --bg-btn-sec: rgba(35, 45, 48, 0.72);
+      --bg-btn-sec-hover: rgba(35, 45, 48, 0.92);
+      --fg-ctl-sec: #FAF4E0;
+      --border-panel: rgba(215, 156, 59, 0.38);
+      --bg-chip-dark: #1C2527;
+      --fg-main: #EBE6D8;
+      --fg-muted: #C7C0AF;
+      --fg-header: #1F1D18;
+      --fg-panel: #ECF0EB;
+      --fg-panel-muted: #B2C0BA;
+      --border-strong: #736B58;
+      --border-soft: rgba(215, 156, 59, 0.36);
+      --err-bg: rgba(212, 107, 67, 0.26);
+      --err-fg: #FFC0A7;
+      --shadow-btn: 0 2px 0 #1A1916;
+    }
+
+    /* Theme 2: Mint Sage Journal */
+    html[data-theme="mint"] {
+      --bg-outer: #E3EDE5;
+      --bg-shell: #F6F2DF;
+      --bg-header: #4F8C7C;
+      --bg-card: #FAF6E6;
+      --bg-card-active: #FFFFFF;
+      --bg-card-hover: #F2EED8;
+      --bg-panel: #EAEFD8;
+      --bg-panel-sub: #DFE7CB;
+      --bg-input: #EFEAD2;
+      --bg-btn-sec: rgba(35, 74, 66, 0.22);
+      --bg-btn-sec-hover: rgba(35, 74, 66, 0.36);
+      --fg-ctl-sec: #F6F2DF;
+      --border-panel: rgba(35, 74, 66, 0.28);
+      --bg-tag: rgba(126, 197, 169, 0.34);
+      --bg-chip-dark: rgba(35, 74, 66, 0.88);
+      --fg-main: #1D3B35;
+      --fg-muted: #456860;
+      --fg-header: #F6F2DF;
+      --fg-panel: #1D3B35;
+      --fg-panel-muted: #3F635B;
+      --fg-input: #1D3B35;
+      --fg-placeholder: rgba(29, 59, 53, 0.55);
+      --fg-tag: #234A42;
+      --fg-chip-dark: #F6F2DF;
+      --fg-panel-accent: #1D5A4C;
+      --fg-accent-ink: #F6F2DF;
+      --accent: #D8573A;
+      --accent-hover: #C24A2E;
+      --highlight: #4F8C7C;
+      --relay-ok: #4F8C7C;
+      --relay-warn: #D8573A;
+      --border-strong: #234A42;
+      --border-soft: rgba(35, 74, 66, 0.30);
+      --shadow-shell: 0 10px 26px rgba(35, 74, 66, 0.16);
+      --shadow-card: 3px 3px 0 rgba(126, 197, 169, 0.28);
+      --shadow-btn: 0 2px 0 #234A42;
+      --radius-shell: 18px;
+      --radius-card: 12px;
+      --radius-ctl: 10px;
+      --ok-bg: rgba(79, 140, 124, 0.18);
+      --ok-fg: #234A42;
+      --err-bg: rgba(216, 87, 58, 0.14);
+      --err-fg: #A83A21;
+      --err-panel-fg: #A83A21;
+    }
+    html[data-theme="mint"][data-host-theme="dark"] {
+      --bg-outer: #152420;
+      --bg-shell: #1D312C;
+      --bg-header: #356358;
+      --bg-card: #243C36;
+      --bg-card-active: #2B4840;
+      --bg-card-hover: #28423B;
+      --bg-panel: #182824;
+      --bg-panel-sub: #12201C;
+      --bg-input: #172723;
+      --bg-btn-sec: rgba(246, 242, 223, 0.16);
+      --bg-btn-sec-hover: rgba(246, 242, 223, 0.26);
+      --fg-ctl-sec: #F6F2DF;
+      --border-panel: rgba(126, 197, 169, 0.32);
+      --bg-tag: rgba(126, 197, 169, 0.22);
+      --bg-chip-dark: #14221E;
+      --fg-main: #EFEBD8;
+      --fg-muted: #B6CEC5;
+      --fg-header: #F6F2DF;
+      --fg-panel: #EFEBD8;
+      --fg-panel-muted: #AFCAC0;
+      --fg-input: #F6F2DF;
+      --fg-placeholder: rgba(182, 206, 197, 0.6);
+      --fg-tag: #9DE0C5;
+      --fg-chip-dark: #9DE0C5;
+      --fg-panel-accent: #9DE0C5;
+      --border-strong: #6BA996;
+      --border-soft: rgba(126, 197, 169, 0.28);
+      --shadow-card: 0 2px 0 rgba(0, 0, 0, 0.25);
+      --shadow-btn: 0 2px 0 #0F1A17;
+      --ok-bg: rgba(126, 197, 169, 0.2);
+      --ok-fg: #9DE0C5;
+      --err-bg: rgba(216, 87, 58, 0.24);
+      --err-fg: #F7A08B;
+      --err-panel-fg: #F7A08B;
+    }
+
+    /* Theme 3: California Sky Cabinet */
+    html[data-theme="sky"] {
+      --bg-outer: #DCE9F2;
+      --bg-shell: #FAF5E8;
+      --bg-header: #2B78A9;
+      --bg-card: #FBF7EC;
+      --bg-card-active: #FFFFFF;
+      --bg-card-hover: #F2ECE0;
+      --bg-panel: #F2ECE0;
+      --bg-panel-sub: #E8E0D1;
+      --bg-input: #F4EFE0;
+      --bg-btn-sec: rgba(250, 245, 232, 0.22);
+      --bg-btn-sec-hover: rgba(250, 245, 232, 0.36);
+      --fg-ctl-sec: #FAF5E8;
+      --border-panel: rgba(43, 120, 169, 0.30);
+      --bg-tag: rgba(127, 181, 216, 0.28);
+      --bg-chip-dark: rgba(28, 58, 78, 0.88);
+      --fg-main: #1C3A4E;
+      --fg-muted: #45687F;
+      --fg-header: #FAF5E8;
+      --fg-panel: #1C3A4E;
+      --fg-panel-muted: #45687F;
+      --fg-input: #1C3A4E;
+      --fg-placeholder: rgba(28, 58, 78, 0.5);
+      --fg-tag: #1C5073;
+      --fg-chip-dark: #FAF5E8;
+      --fg-panel-accent: #1C5073;
+      --fg-accent-ink: #FAF5E8;
+      --accent: #DD4F22;
+      --accent-hover: #C24219;
+      --highlight: #2B78A9;
+      --relay-ok: #2B78A9;
+      --relay-warn: #DD4F22;
+      --border-strong: #B8733B;
+      --border-soft: rgba(43, 120, 169, 0.28);
+      --shadow-shell: 0 0 0 1px #8C5123, 0 14px 32px rgba(43, 120, 169, 0.16);
+      --shadow-card: 0 3px 10px rgba(43, 120, 169, 0.08);
+      --shadow-btn: 0 2px 0 #8C5123;
+      --radius-shell: 22px;
+      --radius-card: 14px;
+      --radius-ctl: 12px;
+      --ok-bg: rgba(43, 120, 169, 0.14);
+      --ok-fg: #1C5073;
+      --err-bg: rgba(221, 79, 34, 0.14);
+      --err-fg: #A83614;
+      --err-panel-fg: #A83614;
+    }
+    html[data-theme="sky"][data-host-theme="dark"] {
+      --bg-outer: #15222C;
+      --bg-shell: #1D2E3B;
+      --bg-header: #245F87;
+      --bg-card: #243847;
+      --bg-card-active: #2B4254;
+      --bg-card-hover: #283E4F;
+      --bg-panel: #172530;
+      --bg-panel-sub: #111C24;
+      --bg-input: #172530;
+      --bg-btn-sec: rgba(250, 245, 232, 0.16);
+      --bg-btn-sec-hover: rgba(250, 245, 232, 0.28);
+      --fg-ctl-sec: #FAF5E8;
+      --border-panel: rgba(127, 181, 216, 0.30);
+      --bg-tag: rgba(127, 181, 216, 0.24);
+      --bg-chip-dark: #132029;
+      --fg-main: #F3EFE2;
+      --fg-muted: #B4C8D6;
+      --fg-header: #FAF5E8;
+      --fg-panel: #F3EFE2;
+      --fg-panel-muted: #AFC5D4;
+      --fg-input: #FAF5E8;
+      --fg-placeholder: rgba(180, 200, 214, 0.58);
+      --fg-tag: #AED3EB;
+      --fg-chip-dark: #AED3EB;
+      --fg-panel-accent: #AED3EB;
+      --border-strong: #B8733B;
+      --border-soft: rgba(127, 181, 216, 0.26);
+      --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.28);
+      --shadow-btn: 0 2px 0 #101A21;
+      --ok-bg: rgba(127, 181, 216, 0.2);
+      --ok-fg: #AED3EB;
+      --err-bg: rgba(221, 79, 34, 0.24);
+      --err-fg: #F8A488;
+      --err-panel-fg: #F8A488;
+    }
+
+    /* Theme 4: Classic Glass / System */
+    html[data-theme="glass"] {
+      --bg-outer: #EDF1F7;
+      --bg-shell: rgba(255, 255, 255, 0.90);
+      --bg-header: rgba(244, 247, 252, 0.96);
+      --bg-card: #FFFFFF;
+      --bg-card-active: #EFF6FF;
+      --bg-card-hover: #F8FAFC;
+      --bg-panel: #F8FAFC;
+      --bg-panel-sub: #EEF2F7;
+      --bg-input: #FFFFFF;
+      --bg-btn-sec: #FFFFFF;
+      --bg-btn-sec-hover: #EFF3F8;
+      --fg-ctl-sec: #1E293B;
+      --border-panel: #CBD5E1;
+      --bg-tag: #E0F2FE;
+      --bg-chip-dark: #E2E8F0;
+      --fg-main: #0F172A;
+      --fg-muted: #475569;
+      --fg-header: #0F172A;
+      --fg-panel: #0F172A;
+      --fg-panel-muted: #475569;
+      --fg-input: #0F172A;
+      --fg-placeholder: #94A3B8;
+      --fg-tag: #0369A1;
+      --fg-chip-dark: #1E293B;
+      --fg-panel-accent: #0F172A;
+      --fg-accent-ink: #FFFFFF;
+      --accent: #2563EB;
+      --accent-hover: #1D4ED8;
+      --highlight: #0284C7;
+      --relay-ok: #10B981;
+      --relay-warn: #DC2626;
+      --border-strong: #CBD5E1;
+      --border-soft: rgba(148, 163, 184, 0.45);
+      --shadow-shell: 0 12px 32px rgba(15, 23, 42, 0.10);
+      --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06);
+      --shadow-btn: 0 1px 2px rgba(15, 23, 42, 0.10);
+      --radius-shell: 18px;
+      --radius-card: 12px;
+      --radius-ctl: 9px;
+      --ok-bg: rgba(16, 185, 129, 0.14);
+      --ok-fg: #047857;
+      --err-bg: rgba(220, 38, 38, 0.10);
+      --err-fg: #B91C1C;
+      --err-panel-fg: #B91C1C;
+    }
+    html[data-theme="glass"][data-host-theme="dark"] {
+      --bg-outer: #0F172A;
+      --bg-shell: #1E293B;
+      --bg-header: #162032;
+      --bg-card: #243247;
+      --bg-card-active: #2B3C55;
+      --bg-card-hover: #28384F;
+      --bg-panel: #162032;
+      --bg-panel-sub: #0F172A;
+      --bg-input: #0F172A;
+      --bg-btn-sec: #243247;
+      --bg-btn-sec-hover: #334155;
+      --fg-ctl-sec: #F1F5F9;
+      --border-panel: #334155;
+      --bg-tag: rgba(56, 189, 248, 0.18);
+      --bg-chip-dark: #0F172A;
+      --fg-main: #F1F5F9;
+      --fg-muted: #94A3B8;
+      --fg-header: #F8FAFC;
+      --fg-panel: #F1F5F9;
+      --fg-panel-muted: #94A3B8;
+      --fg-input: #F8FAFC;
+      --fg-placeholder: #64748B;
+      --fg-tag: #7DD3FC;
+      --fg-chip-dark: #34D399;
+      --fg-panel-accent: #34D399;
+      --border-strong: #475569;
+      --border-soft: rgba(148, 163, 184, 0.28);
+      --ok-bg: rgba(52, 211, 153, 0.18);
+      --ok-fg: #34D399;
+      --err-bg: rgba(248, 113, 113, 0.18);
+      --err-fg: #FCA5A5;
+      --err-panel-fg: #FCA5A5;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-ui);
+      background: var(--bg-outer);
+      color: var(--fg-main);
+      -webkit-font-smoothing: antialiased;
+    }
+    body {
+      padding: 10px;
+      background-image: var(--paper-grain);
+      background-size: 6px 6px;
+      display: flex;
+      flex-direction: column;
+    }
+    .shell {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-shell);
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-shell);
+      box-shadow: var(--shadow-shell);
+      overflow: hidden;
+    }
+    .topbar {
+      background: var(--bg-header);
+      color: var(--fg-header);
+      border-bottom: 2px solid var(--border-strong);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      overflow: hidden;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    }
+    .brand-mark svg {
+      width: 34px;
+      height: 34px;
+      display: block;
+    }
+    .brand-title {
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      line-height: 1.1;
+    }
+    .brand-title-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .ver-badge {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-btn-sec);
+      color: var(--fg-ctl-sec);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: transform var(--ease), background var(--ease);
+    }
+    .ver-badge:hover { background: var(--bg-btn-sec-hover); }
+    .ver-badge.has-update {
+      background: var(--accent);
+      color: var(--fg-accent-ink);
+      border-color: var(--border-strong);
+    }
+    .ver-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--relay-ok);
+      display: none;
+    }
+    .ver-badge.has-update .ver-dot {
+      display: inline-block;
+      background: #FAF4E0;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 20, 24, 0.56);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 90;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--bg-shell);
+      color: var(--fg-main);
+      border: 2px solid var(--border-strong);
+      border-radius: var(--radius-shell);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+    .modal-head {
+      background: var(--bg-header);
+      color: var(--fg-header);
+      border-bottom: 2px solid var(--border-strong);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .modal-body {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-card);
+      padding: 10px 12px;
+    }
+    .brand-sub {
+      font-size: 11px;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 700;
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-ctl);
+      padding: 5px 10px;
+      cursor: pointer;
+      background: var(--bg-btn-sec);
+      color: var(--fg-ctl-sec);
+      box-shadow: var(--shadow-btn);
+      transition: transform var(--ease), background var(--ease);
+    }
+    .btn:hover { background: var(--bg-btn-sec-hover); }
+    .btn:active { transform: translateY(1px); box-shadow: none; }
+    .btn-accent {
+      background: var(--accent);
+      color: var(--fg-accent-ink);
+    }
+    .btn-accent:hover { background: var(--accent-hover); }
+    .btn-sm { padding: 4px 8px; font-size: 11px; }
+    .main .btn:not(.btn-accent) {
+      background: var(--bg-card);
+      color: var(--fg-main);
+    }
+    .main .btn:not(.btn-accent):hover {
+      background: var(--bg-card-active);
+    }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding: 10px 14px;
+      background: var(--bg-panel);
+      color: var(--fg-panel);
+      border-bottom: 2px solid var(--border-strong);
+    }
+    .metric {
+      background: var(--bg-panel-sub);
+      border: 1px solid var(--border-panel);
+      border-radius: var(--radius-card);
+      padding: 8px 10px;
+    }
+    .metric-label {
+      font-size: 11px;
+      color: var(--fg-panel-muted);
+      margin-bottom: 4px;
+    }
+    .metric-value {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--fg-panel-accent);
+      line-height: 1.1;
+    }
+    .metric-value.warn { color: var(--err-panel-fg); }
+
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 290px minmax(0, 1fr);
+    }
+    @media (max-width: 780px) {
+      .workspace { grid-template-columns: 1fr; }
+      .sidebar { border-right: none !important; border-bottom: 2px solid var(--border-strong); max-height: 40vh; }
+      .telemetry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .sidebar {
+      border-right: 2px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      padding: 10px;
+      gap: 8px;
+    }
+    .control-row {
+      display: flex;
+      gap: 6px;
+    }
+    .input, .select {
+      width: 100%;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 6px 9px;
+      border-radius: var(--radius-ctl);
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-input);
+      color: var(--fg-input);
+      outline: none;
+    }
+    .input::placeholder { color: var(--fg-placeholder); }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+    .tab {
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 6px;
+      border-radius: var(--radius-ctl);
+      border: 1.5px solid var(--border-soft);
+      background: transparent;
+      color: var(--fg-main);
+      cursor: pointer;
+    }
+    .tab.active {
+      background: var(--bg-panel);
+      color: var(--fg-panel);
+      border-color: var(--border-strong);
+    }
+    .list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding-right: 2px;
+    }
+    .chain-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-card);
+      padding: 9px 10px;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: background var(--ease), transform var(--ease);
+    }
+    .chain-card:hover { background: var(--bg-card-hover); }
+    .chain-card.active {
+      background: var(--bg-card-active);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1.5px var(--accent);
+    }
+    .chain-title {
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1.3;
+      margin-bottom: 5px;
+      word-break: break-word;
+    }
+    .chain-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--fg-muted);
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: var(--bg-tag);
+      color: var(--fg-tag);
+    }
+    .pill-dark {
+      background: var(--bg-chip-dark);
+      color: var(--fg-chip-dark);
+      font-family: var(--font-mono);
+    }
+    .pill-warn {
+      background: var(--err-bg);
+      color: var(--err-fg);
+    }
+
+    .main {
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .empty {
+      margin: auto;
+      text-align: center;
+      max-width: 380px;
+      padding: 24px 16px;
+      background: var(--bg-card);
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-card);
+    }
+    .empty h3 { margin: 0 0 8px; font-size: 15px; }
+    .empty p { margin: 0 0 14px; font-size: 12.5px; color: var(--fg-muted); line-height: 1.55; }
+
+    .relay-strip {
+      background: var(--bg-panel);
+      color: var(--fg-panel);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-card);
+      padding: 10px 12px;
+    }
+    .relay-strip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .relay-strip-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: var(--fg-panel-accent);
+    }
+    .relay-track {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .leg-node {
+      flex-shrink: 0;
+      background: var(--bg-panel-sub);
+      border: 1.5px solid var(--border-panel);
+      border-radius: 10px;
+      padding: 7px 10px;
+      color: var(--fg-panel);
+      cursor: pointer;
+      text-align: left;
+      min-width: 118px;
+      transition: border-color var(--ease), transform var(--ease);
+    }
+    .leg-node:hover { border-color: var(--relay-ok); }
+    .leg-node.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 1.5px var(--accent);
+    }
+    .leg-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--fg-panel-accent);
+    }
+    .leg-sub {
+      font-size: 10.5px;
+      color: var(--fg-panel-muted);
+      margin-top: 3px;
+    }
+    .leg-arrow {
+      font-family: var(--font-mono);
+      color: var(--relay-ok);
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+
+    .detail-card {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-card);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .detail-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .detail-title { font-size: 16.5px; font-weight: 800; margin: 0 0 6px; color: var(--fg-main); }
+    .captured-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      background: var(--accent);
+      color: var(--fg-accent-ink);
+      letter-spacing: 0.01em;
+    }
+    .section-title {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      color: var(--fg-main);
+      margin: 0 0 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .section-block {
+      border-radius: var(--radius-ctl);
+      padding: 10px 12px;
+      border: 1.5px solid var(--border-soft);
+      border-left-width: 4px;
+    }
+    .block-goal {
+      background: var(--ok-bg);
+      border-color: var(--highlight);
+      border-left-color: var(--highlight);
+    }
+    .block-goal .section-title { color: var(--highlight); }
+    .block-decisions {
+      background: var(--bg-panel-sub);
+      border-color: var(--border-strong);
+      border-left-color: var(--accent);
+    }
+    html[data-theme="apollo"] .block-decisions {
+      background: rgba(215, 156, 59, 0.16);
+    }
+    html[data-theme="apollo"][data-host-theme="dark"] .block-decisions {
+      background: rgba(215, 156, 59, 0.14);
+    }
+    .block-progress {
+      background: var(--bg-card-hover);
+      border-color: var(--border-soft);
+      border-left-color: var(--border-strong);
+    }
+    .block-files {
+      background: var(--bg-card-active);
+      border-color: var(--highlight);
+      border-left-color: var(--accent);
+    }
+    .file-chips {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .file-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: var(--radius-ctl);
+      border: 1.5px solid var(--border-soft);
+      background: var(--bg-card);
+      color: var(--fg-main);
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+      transition: border-color var(--ease), background var(--ease);
+    }
+    .file-chip:hover {
+      border-color: var(--accent);
+      background: var(--bg-card-hover);
+    }
+    .file-chip-name {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--highlight);
+      word-break: break-all;
+    }
+    .file-chip-path {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--fg-muted);
+      margin-top: 2px;
+      word-break: break-all;
+    }
+    .box {
+      font-size: 12.5px;
+      line-height: 1.62;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: var(--fg-main);
+    }
+    .dead-end-box {
+      background: var(--err-bg);
+      border: 1.5px solid var(--relay-warn);
+      border-left-width: 4px;
+      border-radius: var(--radius-ctl);
+      padding: 10px 12px;
+      color: var(--err-fg);
+    }
+    .bullet-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      line-height: 1.62;
+      color: var(--fg-main);
+    }
+    .dead-end-box .bullet-list { color: inherit; }
+    .brief-card {
+      border-radius: var(--radius-card);
+      border: 2px solid var(--border-strong);
+      overflow: hidden;
+      background: #172128;
+      color: #F3F6F9;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .brief-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--bg-header);
+      color: var(--fg-header);
+      border-bottom: 1.5px solid var(--border-strong);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    html[data-theme="glass"] .brief-card-head {
+      background: #1E293B;
+      color: #F8FAFC;
+    }
+    .brief-pre {
+      margin: 0;
+      padding: 12px 14px;
+      background: #172128;
+      color: #ECF2F7;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 290px;
+      overflow-y: auto;
+    }
+    .brief-h1 {
+      display: inline-block;
+      color: #FFD166;
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .brief-h2 {
+      display: inline-block;
+      color: #72EFB4;
+      font-weight: 800;
+      margin-top: 4px;
+    }
+    .brief-quote {
+      display: inline-block;
+      color: #93C5FD;
+      font-weight: 700;
+    }
+    .brief-strong {
+      color: #FFFFFF;
+      font-weight: 800;
+      background: rgba(255, 209, 102, 0.16);
+      padding: 0 3px;
+      border-radius: 3px;
+    }
+    .guide-banner {
+      background: var(--bg-card);
+      border: 2px solid var(--accent);
+      border-radius: var(--radius-card);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-card);
+    }
+    .guide-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .guide-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--fg-main);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 780px) {
+      .guide-grid { grid-template-columns: 1fr; }
+    }
+    .guide-step {
+      background: var(--bg-card-hover);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-ctl);
+      padding: 9px 10px;
+    }
+    .guide-step-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: var(--fg-accent-ink);
+      font-size: 11px;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+    .guide-step-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--fg-main);
+      margin-bottom: 5px;
+    }
+    .guide-step-desc {
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--fg-muted);
+    }
+    /* Interactive Spotlight Walkthrough Tour (matching Seen It) */
+    .tour-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 405;
+      background: transparent;
+      display: none;
+    }
+    .tour-backdrop.is-open { display: block; }
+    .tour-spotlight {
+      position: fixed;
+      z-index: 410;
+      pointer-events: none;
+      border-radius: 10px;
+      border: 2.5px solid var(--accent);
+      box-shadow: 0 0 0 9999px rgba(15, 18, 22, 0.62), 0 0 0 5px rgba(255, 255, 255, 0.16);
+      display: none;
+      transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        left 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tour-spotlight.is-open { display: block; }
+    .tour-popover {
+      position: fixed;
+      z-index: 420;
+      width: min(340px, calc(100vw - 24px));
+      padding: 14px 15px 12px;
+      border-radius: 12px;
+      background: #1C2528;
+      color: #F2F5F7;
+      border: 2px solid var(--accent);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      transition: top 220ms cubic-bezier(0.22, 1, 0.36, 1),
+        left 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .tour-popover.is-open { display: flex; }
+    .tour-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tour-step-pill {
+      height: 20px;
+      line-height: 20px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: rgba(108, 232, 164, 0.20);
+      color: #6CE8A4;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .tour-skip-btn {
+      border: none;
+      background: transparent;
+      color: #B4C2C9;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 2px 4px;
+    }
+    .tour-skip-btn:hover { color: #FFFFFF; text-decoration: underline; }
+    .tour-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 800;
+      line-height: 1.35;
+      color: #FFFFFF;
+    }
+    .tour-body {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #CBD5DC;
+    }
+    .tour-body strong { color: #FFD166; font-weight: 800; }
+    .tour-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .tour-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .tour-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24);
+      transition: width 160ms ease, background-color 160ms ease;
+    }
+    .tour-dot.is-active {
+      width: 16px;
+      background: var(--accent);
+    }
+    .tour-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .tour-actions .btn:not(.btn-accent) {
+      background: rgba(255, 255, 255, 0.10);
+      color: #F2F5F7;
+      border-color: rgba(255, 255, 255, 0.28);
+      box-shadow: none;
+    }
+    .tour-actions .btn:not(.btn-accent):hover {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .action-notice {
+      margin-top: 8px;
+      padding: 8px 11px;
+      border-radius: var(--radius-ctl);
+      border: 1.5px solid var(--relay-ok);
+      background: var(--ok-bg);
+      color: var(--fg-panel);
+      font-size: 12px;
+      font-weight: 700;
+      line-height: 1.5;
+    }
+    .action-notice.warn {
+      border-color: var(--accent);
+      background: var(--err-bg);
+      color: var(--err-fg);
+    }
+    .pulse-bar {
+      background: var(--bg-card);
+      border: 1.5px solid var(--border-soft);
+      border-radius: var(--radius-card);
+      padding: 9px 12px;
+      font-size: 12px;
+    }
+    .scan-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: var(--radius-ctl);
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-btn-sec);
+      color: var(--fg-ctl-sec);
+      cursor: pointer;
+      user-select: none;
+    }
+    .scan-toggle input { margin: 0; cursor: pointer; }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: var(--bg-panel);
+      color: var(--fg-chip-dark);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(6px);
+      transition: opacity 160ms ease, transform 160ms ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+            <defs>
+              <linearGradient id="po-bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#E3AC4C"/>
+                <stop offset="100%" stop-color="#C8872C"/>
+              </linearGradient>
+              <linearGradient id="po-card" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#F6F1E2"/>
+                <stop offset="100%" stop-color="#E6DEC8"/>
+              </linearGradient>
+            </defs>
+            <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#po-bg)" stroke="#3C3A34" stroke-width="6"/>
+            <rect x="16" y="16" width="96" height="96" rx="18" fill="#232D30" stroke="#3C3A34" stroke-width="3"/>
+            <path d="M32 78 C32 52, 64 52, 64 78 C64 98, 94 98, 94 56" fill="none" stroke="#6CE8A4" stroke-width="6.5" stroke-linecap="round"/>
+            <circle cx="32" cy="78" r="10.5" fill="url(#po-card)" stroke="#3C3A34" stroke-width="3.5"/>
+            <circle cx="32" cy="78" r="4" fill="#D46B43"/>
+            <circle cx="64" cy="78" r="9.5" fill="url(#po-card)" stroke="#3C3A34" stroke-width="3.5"/>
+            <circle cx="64" cy="78" r="3.5" fill="#2D6E96"/>
+            <circle cx="94" cy="48" r="13.5" fill="#D46B43" stroke="#FAF4E0" stroke-width="3.5"/>
+            <path d="M89 48 L98 48 M94 43 L99 48 L94 53" fill="none" stroke="#FAF4E0" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="29" y="28" width="28" height="7" rx="3.5" fill="#6CE8A4" opacity="0.9"/>
+            <rect x="63" y="28" width="15" height="7" rx="3.5" fill="#EBE6D8" opacity="0.5"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <div class="brand-title">Pass On</div>
+            <button class="ver-badge" id="versionBadgeBtn" type="button" title="版本与检查更新">
+              <span class="ver-dot"></span>
+              <span id="versionBadgeText">v0.2.0</span>
+            </button>
+          </div>
+          <div class="brand-sub" id="subtitleText">热交接与跨项目工作记忆控制台</div>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn btn-sm" id="guideBtn" type="button">使用指引</button>
+        <button class="btn btn-sm" id="themeBtn" type="button">主题: 阿波罗</button>
+        <button class="btn btn-sm" id="langBtn" type="button">EN</button>
+        <button class="btn btn-sm btn-accent" id="relayCurrentBtn" type="button" style="display:none;">交接当前对话</button>
+        <label class="scan-toggle" id="includeActiveWrap" title="勾选后可同时扫入尚未交接的近期活跃/偏重原生窗口">
+          <input type="checkbox" id="includeActiveChk" />
+          <span id="includeActiveLabel">含近期重对话</span>
+        </label>
+        <button class="btn btn-sm btn-accent" id="scanBtn" type="button">扫描本机交接</button>
+        <button class="btn btn-sm" id="refreshBtn" type="button">刷新</button>
+      </div>
+    </header>
+
+    <section class="telemetry">
+      <div class="metric">
+        <div class="metric-label" id="lblActiveChains">进行中接力链</div>
+        <div class="metric-value" id="statActiveChains">0</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="lblTotalRelays">累计交接棒次</div>
+        <div class="metric-value" id="statTotalRelays">0</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="lblDeadEnds">已规避死路</div>
+        <div class="metric-value warn" id="statDeadEnds">0</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="lblTokensSaved">累计省下上下文</div>
+        <div class="metric-value" id="statTokensSaved">0</div>
+      </div>
+    </section>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="control-row">
+          <select class="select" id="projectSelect"></select>
+        </div>
+        <div class="control-row">
+          <input class="input" id="searchInput" type="search" placeholder="搜任务、死路、决策或避坑经验…" />
+        </div>
+        <div class="tabs">
+          <button class="tab active" data-tab="active" id="tabActive" type="button">进行中</button>
+          <button class="tab" data-tab="completed" id="tabCompleted" type="button">已收尾</button>
+          <button class="tab" data-tab="lessons" id="tabLessons" type="button">避坑经验</button>
+        </div>
+        <div class="list" id="listPane"></div>
+      </aside>
+
+      <main class="main" id="mainPane"></main>
+    </div>
+  </div>
+  <div class="modal-backdrop" id="updateModal" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="updateModalTitle">版本与更新</span>
+        <button class="btn btn-sm" id="closeUpdateBtn" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-row">
+          <div>
+            <div style="font-weight:800;font-size:13.5px;" id="updateCurrentText">Pass On v0.2.0</div>
+            <div style="font-size:12px;color:var(--fg-muted);margin-top:3px;" id="updateStatusText">点击「检查更新」查询 GitHub 最新发布版本。</div>
+          </div>
+          <button class="btn btn-sm btn-accent" id="checkUpdateBtn" type="button">检查更新</button>
+        </div>
+        <div id="updateNotesWrap" style="display:none;">
+          <div class="section-title" id="updateNotesTitle">更新说明</div>
+          <pre class="brief-pre" id="updateNotesBody" style="max-height:140px;"></pre>
+        </div>
+        <div>
+          <div class="section-title" id="updateCmdTitle">更新命令（仓库目录下执行）</div>
+          <pre class="brief-pre" id="updateCmdBody" style="max-height:92px;">git pull &amp;&amp; node scripts/install-plugin.mjs
+# Codex 同步更新：
+node scripts/install-codex-plugin.mjs</pre>
+        </div>
+        <div class="toolbar" style="justify-content:flex-end;">
+          <button class="btn btn-sm" id="copyUpdateCmdBtn" type="button">复制更新命令</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="tour-backdrop" id="tourBackdrop" aria-hidden="true"></div>
+  <div class="tour-spotlight" id="tourSpotlight" aria-hidden="true"></div>
+  <div class="tour-popover" id="tourPopover" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+    <div class="tour-head">
+      <span class="tour-step-pill" id="tourStepPill">1 / 5</span>
+      <button type="button" class="tour-skip-btn" id="tourSkipBtn">跳过引导</button>
+    </div>
+    <h2 class="tour-title" id="tourTitle"></h2>
+    <p class="tour-body" id="tourBody"></p>
+    <div class="tour-foot">
+      <div class="tour-dots" id="tourDots" aria-hidden="true"></div>
+      <div class="tour-actions">
+        <button type="button" class="btn btn-sm" id="tourPrevBtn">上一步</button>
+        <button type="button" class="btn btn-sm btn-accent" id="tourNextBtn">下一步</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+    (function () {
+      const THEMES = ['apollo', 'mint', 'sky', 'glass'];
+      const THEME_LABELS = {
+        zh: { apollo: '阿波罗', mint: '薄荷', sky: '晴空', glass: '玻璃' },
+        en: { apollo: 'Apollo', mint: 'Mint', sky: 'Sky', glass: 'Glass' },
+      };
+      const I18N = {
+        zh: {
+          subtitle: '热交接与跨项目工作记忆控制台',
+          guide: '使用指引',
+          guideTitle: '30 秒上手 Pass On（平时静默工作，无需手动操作）',
+          guideDismiss: '我知道了，收起指引',
+          guideStep1Title: '平时 100% 静默，重了署名提醒',
+          guideStep1Desc: '正常聊天和 1–2 次压缩完全零打扰；对话压缩多次变重时，回复末尾会出现「Pass On 提醒你」，直接回一句「好」就自动打包换新窗。',
+          guideStep2Title: '共用本地库，断额也能跨工具救场',
+          guideStep2Desc: 'Antigravity 与 Codex 共用同一份本机记忆库。哪怕中途爆额度没来得及写交接单，切去另一个工具说「接着刚才做」，Pass On 也能纯本地捞出最后卡点现场无缝接棒。',
+          guideStep3Title: '自动扫入历史，重对话也能手动收进看板',
+          guideStep3Desc: '装上即自动扫入已有交接并串成接力链；勾选上方「含近期重对话」可把原生重窗口也扫进看板，点「开新窗接着干」自动同步最后一轮进度续跑。',
+          includeActive: '含近期重对话',
+          relayCurrent: '交接当前对话',
+          relayCurrentSent: '已向当前对话发送交接指令，马上自动整理并换新窗',
+          heavyBadge: '偏重建议换窗',
+          updateTitle: '版本与更新',
+          updateCheckBtn: '检查更新',
+          updateChecking: '检查中…',
+          updateHintIdle: '点击「检查更新」查询 GitHub 最新发布版本。',
+          updateUpToDate: '已是最新版本',
+          updateNoRelease: '暂未检测到 GitHub 正式发布版',
+          updateOffline: '暂时无法连接 GitHub，请稍后重试。',
+          updateAvailable: '发现新版本',
+          updateNotesTitle: '更新说明',
+          updateCmdTitle: '更新命令（仓库目录下执行）',
+          copyUpdateCmd: '复制更新命令',
+          copiedUpdateCmd: '已复制更新命令',
+          badgeUpdateTag: '有更新',
+          tourSkip: '跳过引导',
+          tourPrev: '上一步',
+          tourNext: '下一步',
+          tourDone: '完成，开始用',
+          tour: [
+            {
+              selector: '.brand',
+              title: '平时 100% 静默 · 重了署名提醒',
+              body: '普通聊天和 1–2 次正常压缩完全零打扰、零额外消耗；只有对话压缩多次变重时，末尾才会亮出「<strong>Pass On 提醒你</strong>」，直接回一句「<strong>好</strong>」就能自动打包换新窗。点击版本号可查更新。',
+            },
+            {
+              selector: '.telemetry',
+              title: '共用本地库 · 突发断额也能救场',
+              body: 'Antigravity 与 Codex 共用同一份本机记忆库。哪怕中途爆额度没来得及写交接单，切去另一个工具新开窗口说「<strong>接着刚才做</strong>」，也能纯本地实时捞出最后卡点现场无缝接棒。',
+            },
+            {
+              selector: '#scanBtn',
+              fallbackSelector: '#includeActiveWrap',
+              title: '自动扫历史 · 手动收重对话',
+              body: '装上首次打开会自动扫入本机历史交接；勾选左边「<strong>含近期重对话</strong>」再点扫描，还能把原生还没交接过的重对话一起收进看板并标出「偏重建议换窗」。',
+            },
+            {
+              selector: '.relay-strip',
+              fallbackSelector: '#mainPane',
+              maxHeightRatio: 0.48,
+              title: '任务接力链 · 一键开新窗接着干',
+              body: '点击任意一棒可查看目标、已拍板决定、红标死路和交接全文；点「<strong>开新窗接着干</strong>」会自动先同步原窗口最后一轮最新进度，再拉起新窗口续跑。',
+            },
+            {
+              selector: '#guideBtn',
+              title: '随时重看指引 · 主题随心切换',
+              body: '点击「<strong>使用指引</strong>」随时重看这 5 步演示；点「<strong>主题</strong>」可一键切换阿波罗 / 薄荷 / 晴空 / 玻璃四套同源外观。',
+            },
+          ],
+          capturedHistory: '✓ 已自动捕捉本机历史交接',
+          capturedLive: '✓ Pass On 交接单已归档',
+          briefBadge: '新窗口实际接收全文',
+          themePrefix: '主题: ',
+          scan: '扫描本机交接',
+          scanning: '扫描中…',
+          seed: '预览示例数据',
+          refresh: '刷新',
+          activeChains: '进行中接力链',
+          totalRelays: '累计交接棒次',
+          deadEnds: '已规避死路',
+          tokensSaved: '累计省下上下文',
+          allProjects: '全部项目',
+          searchPlaceholder: '搜任务、死路、决策或避坑经验…',
+          tabActive: '进行中',
+          tabCompleted: '已收尾',
+          tabLessons: '避坑经验',
+          emptyTitle: '还没有任务接力记录',
+          emptyBody: '平时对话里只要随口说一句「换个新窗继续」「上下文太长了重开一个」就能自动触发交接；你也可以先点上方「扫描本机交接」，直接把本机最近做过的真实交接和统筹窗口一键扫进来。',
+          relayTrack: '任务接力链（点击任意一棒查看现场）',
+          legPrefix: '第 ',
+          legSuffix: ' 棒',
+          statusActive: '进行中',
+          statusSuperseded: '已交棒',
+          statusCompleted: '已收尾',
+          statusArchived: '已归档',
+          goal: '最终收敛的真实意图与背景',
+          userPreferences: '用户偏好与沟通默契',
+          historyOrigin: '原始开篇背景（历史自动抓取，仅作起点参考）',
+          historyProgress: '当前最新进度与代码现场（优先以此续跑）',
+          decisions: '已拍板决定',
+          deadEndsTitle: '已排除方案与防重踩死路',
+          progressGit: '当前进度与代码现场',
+          seenItRefs: '关联 Seen It 资料指针',
+          keyFilesTitle: '核心文件职责索引（按需直达 · 点击打开或复制路径）',
+          fileOpened: '已在 Antigravity 侧边栏打开原件',
+          filePathCopied: '已复制原件路径',
+          nextSteps: '下一步动作',
+          briefTitle: '精简交接单全文（新窗口实际接收内容）',
+          spawnRelay: '开新窗接着干',
+          spawning: '同步最新进度中…',
+          spawnedOk: '✅ 已自动同步最新一轮进度，并为你拉起全新对话窗口继续当前任务！',
+          spawnManual: '📋 已同步最新一轮进度并复制交接单！当前在左侧全局视图无法直接新建对话：直接粘贴到任意新对话首句即可，或在对话右上角「+ → Pass On」侧边打开就能一键自动开新窗。',
+          scanDone: '扫描完成：新增 {imported} 条，更新 {updated} 条',
+          copyBrief: '复制交接单',
+          markDone: '标为已收尾',
+          reopen: '恢复进行中',
+          deleteChain: '移除记录',
+          deleteConfirm: '确认仅移除记录？',
+          deleteSafeHint: '只移除 Pass On 记录与交接单镜像，不动项目源码和原对话',
+          deleteLesson: '删除经验',
+          pulseTitle: '近 48 小时跨项目动态（仅带摘要，绝不串代码）',
+          copied: '已复制交接单到剪贴板',
+          seeded: '已载入示例接力链与跨项目避坑经验',
+          updated: '状态已更新',
+          deleted: '已删除',
+          noLessons: '还没有保存跨项目避坑经验。遇到通用技术坑时告诉 AI「把这条坑存进 Pass On」即可。',
+          noMatch: '当前筛选下没有匹配记录。',
+          branch: '分支',
+          dirtyCount: '处未提交改动',
+        },
+        en: {
+          subtitle: 'Hot Session Handoff & Working Memory Console',
+          guide: 'Guide',
+          guideTitle: 'Pass On in 30 Seconds (Silent by Default)',
+          guideDismiss: 'Got it, hide guide',
+          guideStep1Title: '100% Silent Until Truly Heavy',
+          guideStep1Desc: 'Zero noise during normal chats or 1–2 compactions. When bloated, "Pass On 提醒你" appears — reply "yes" to relay automatically.',
+          guideStep2Title: 'Shared Local Store + Quota-Outage Rescue',
+          guideStep2Desc: 'Antigravity & Codex share one local store. Even if a chat dies from quota mid-task without a handoff, open the other tool and say "continue previous" to rescue the last stuck step locally.',
+          guideStep3Title: 'Auto History + Optional Heavy Active Chats',
+          guideStep3Desc: 'Auto-scans past handoffs on first open. Check "Include Heavy Chats" above to capture un-handed-off native sessions and click "Open Fresh Window" with auto-synced latest progress.',
+          includeActive: 'Include Heavy Chats',
+          relayCurrent: 'Relay Current Chat',
+          relayCurrentSent: 'Sent relay command to current conversation',
+          heavyBadge: 'Heavy · Relay Recommended',
+          updateTitle: 'Version & Updates',
+          updateCheckBtn: 'Check Updates',
+          updateChecking: 'Checking...',
+          updateHintIdle: 'Click "Check Updates" to query the latest GitHub release.',
+          updateUpToDate: 'Up to date',
+          updateNoRelease: 'No published GitHub release detected yet',
+          updateOffline: 'Unable to reach GitHub right now.',
+          updateAvailable: 'New version available',
+          updateNotesTitle: 'Release Notes',
+          updateCmdTitle: 'Update Commands (inside repo)',
+          copyUpdateCmd: 'Copy Update Cmd',
+          copiedUpdateCmd: 'Update command copied',
+          badgeUpdateTag: 'Update',
+          tourSkip: 'Skip',
+          tourPrev: 'Back',
+          tourNext: 'Next',
+          tourDone: 'Done',
+          tour: [
+            {
+              selector: '.brand',
+              title: '100% Silent Until Truly Heavy',
+              body: 'Zero noise during normal chats or 1–2 compactions. Only when a chat gets genuinely heavy does "<strong>Pass On 提醒你</strong>" appear — reply "<strong>yes</strong>" to relay automatically. Click version badge to check updates.',
+            },
+            {
+              selector: '.telemetry',
+              title: 'Shared Local Store & Quota-Outage Rescue',
+              body: 'Antigravity & Codex share one local store. Even if a tool dies from quota mid-task without a handoff, open the other tool and say "<strong>continue previous</strong>" to rescue the exact stuck step locally.',
+            },
+            {
+              selector: '#scanBtn',
+              fallbackSelector: '#includeActiveWrap',
+              title: 'Auto History + Optional Heavy Chats',
+              body: 'Auto-scans local handoffs on first open. Check "<strong>Include Heavy Chats</strong>" to capture un-handed-off native heavy conversations as well.',
+            },
+            {
+              selector: '.relay-strip',
+              fallbackSelector: '#mainPane',
+              maxHeightRatio: 0.48,
+              title: 'Relay Chain · 1-Click Fresh Window',
+              body: 'Inspect any leg for goals, decisions, red-flagged dead ends, and the exact brief. Clicking "<strong>Open Fresh Window</strong>" syncs the very latest turn before opening a fresh chat.',
+            },
+            {
+              selector: '#guideBtn',
+              title: 'Replay Guide Anytime & Switch Themes',
+              body: 'Click "<strong>Guide</strong>" anytime to replay this 5-step spotlight tour, or switch between Apollo, Mint, Sky, and Glass themes.',
+            },
+          ],
+          capturedHistory: '✓ Captured Local Handoff History',
+          capturedLive: '✓ Pass On Brief Archived',
+          briefBadge: 'Exact Brief Sent to Fresh Window',
+          themePrefix: 'Theme: ',
+          scan: 'Scan Local History',
+          scanning: 'Scanning...',
+          seed: 'Load Demo Data',
+          refresh: 'Refresh',
+          activeChains: 'Active Relays',
+          totalRelays: 'Total Legs',
+          deadEnds: 'Dead Ends Avoided',
+          tokensSaved: 'Est. Tokens Saved',
+          allProjects: 'All Projects',
+          searchPlaceholder: 'Search tasks, dead ends, decisions, lessons...',
+          tabActive: 'Active',
+          tabCompleted: 'Done',
+          tabLessons: 'Lessons',
+          emptyTitle: 'No Relay Chains Yet',
+          emptyBody: 'Just say "start a fresh window" or "switch to a new chat" in any heavy conversation. Or click "Scan Local History" above to import your real recent handoffs immediately.',
+          relayTrack: 'Task Relay Chain (click any leg to inspect)',
+          legPrefix: 'Leg ',
+          legSuffix: '',
+          statusActive: 'Active',
+          statusSuperseded: 'Passed',
+          statusCompleted: 'Done',
+          statusArchived: 'Archived',
+          goal: 'Final Converged Intent & Context',
+          userPreferences: 'User Preferences & Working Style',
+          historyOrigin: 'Opening Context (auto-captured history, reference only)',
+          historyProgress: 'Latest Progress & Git Snapshot (resume from here)',
+          decisions: 'Locked Decisions',
+          deadEndsTitle: 'Rejected Options & Dead Ends',
+          progressGit: 'Progress & Git Snapshot',
+          seenItRefs: 'Linked Seen It Pointers',
+          keyFilesTitle: 'Core File Role Index (On-Demand · Click to Open)',
+          fileOpened: 'Opened original file in Antigravity',
+          filePathCopied: 'Copied file path',
+          nextSteps: 'Next Steps',
+          briefTitle: 'Compact Brief Sent to New Window',
+          spawnRelay: 'Open Fresh Window',
+          spawning: 'Syncing latest...',
+          spawnedOk: '✅ Synced latest turn and opened a fresh Antigravity conversation!',
+          spawnManual: '📋 Synced latest turn & copied brief! Global sidebar cannot spawn chats directly — paste into a new chat, or open Pass On in a conversation side pane (+ → Pass On) for 1-click spawn.',
+          scanDone: 'Scan done: {imported} imported, {updated} updated',
+          copyBrief: 'Copy Brief',
+          markDone: 'Mark Done',
+          reopen: 'Reopen',
+          deleteChain: 'Remove Record',
+          deleteConfirm: 'Confirm remove?',
+          deleteSafeHint: 'Removes this Pass On record & brief mirror only — never touches source code or chat history',
+          deleteLesson: 'Delete Lesson',
+          pulseTitle: '48h Cross-Project Pulse (headlines only, zero code bleed)',
+          copied: 'Brief copied to clipboard',
+          seeded: 'Loaded demo relay chain & cross-project lessons',
+          updated: 'Status updated',
+          deleted: 'Deleted',
+          noLessons: 'No cross-project lessons saved yet.',
+          noMatch: 'No matching entries.',
+          branch: 'Branch',
+          dirtyCount: 'uncommitted files',
+        },
+      };
+
+      const state = {
+        theme: 'apollo',
+        lang: 'zh',
+        tab: 'active',
+        project: '',
+        query: '',
+        snapshot: null,
+        selectedChainId: null,
+        selectedLegId: null,
+        showGuide: false,
+        guideInitDone: false,
+        tourActive: false,
+        tourStep: 0,
+        tourCompleted: false,
+        hostCapabilities: {},
+        actionNotice: null,
+        confirmDeleteChainId: null,
+        version: '0.2.0',
+        updateInfo: null,
+      };
+
+      async function copyTextReliable(text) {
+        const val = String(text || '');
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(val);
+            return true;
+          }
+        } catch {
+          // fallback below for strict iframe sandboxes
+        }
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = val;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          return Boolean(ok);
+        } catch {
+          return false;
+        }
+      }
+
+      // Dual transport: MCP Apps postMessage bridge OR standalone HTTP /rpc
+      const isEmbedded = window.parent && window.parent !== window;
+      let rpcSeq = 1;
+      const pendingRpc = new Map();
+
+      if (isEmbedded) {
+        window.addEventListener('message', (ev) => {
+          const msg = ev.data;
+          if (!msg || typeof msg !== 'object') return;
+          if (msg.method === 'ui/notifications/host-context-changed' && msg.params?.theme) {
+            applyHostTheme(msg.params.theme);
+          }
+          if (msg.id && pendingRpc.has(msg.id)) {
+            const { resolve, reject } = pendingRpc.get(msg.id);
+            pendingRpc.delete(msg.id);
+            if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
+            else resolve(msg.result);
+          }
+        });
+      }
+
+      function applyHostTheme(hostTheme) {
+        const mode = String(hostTheme || '').toLowerCase().includes('dark') ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-host-theme', mode);
+      }
+
+      function detectInitialHostTheme() {
+        const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        applyHostTheme(dark ? 'dark' : 'light');
+      }
+
+      function sendMcpMessage(method, params) {
+        const id = rpcSeq++;
+        if (isEmbedded) {
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              pendingRpc.delete(id);
+              reject(new Error('MCP bridge timeout'));
+            }, 8000);
+            pendingRpc.set(id, {
+              resolve: (val) => { clearTimeout(timer); resolve(val); },
+              reject: (err) => { clearTimeout(timer); reject(err); },
+            });
+            window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
+          });
+        }
+        const headers = {
+          'Content-Type': 'application/json',
+          'x-pass-on-requested-with': '1',
+        };
+        const urlToken = new URLSearchParams(window.location.search).get('token');
+        if (urlToken) headers['x-pass-on-token'] = urlToken;
+        return fetch('/rpc', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers,
+          body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+        })
+          .then((r) => r.json())
+          .then((data) => {
+            if (data.error) throw new Error(data.error.message || 'HTTP RPC error');
+            return data.result;
+          });
+      }
+
+      async function callTool(name, args) {
+        const result = await sendMcpMessage('tools/call', { name, arguments: args || {} });
+        const text = result && Array.isArray(result.content) && result.content[0] ? result.content[0].text : '';
+        if (result && result.isError) {
+          throw new Error(text || 'Tool call failed');
+        }
+        if (result && result.structuredContent) return result.structuredContent;
+        try {
+          return JSON.parse(text);
+        } catch {
+          return { raw: text };
+        }
+      }
+
+      function t(key) {
+        return (I18N[state.lang] || I18N.zh)[key] || key;
+      }
+
+      function esc(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function formatTokens(n) {
+        const num = Number(n) || 0;
+        if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M';
+        if (num >= 1000) return (num / 1000).toFixed(1) + 'K';
+        return String(num);
+      }
+
+      function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => el.classList.remove('show'), 2200);
+      }
+
+      function applyThemeAndLang() {
+        document.documentElement.setAttribute('data-theme', state.theme);
+        document.documentElement.lang = state.lang === 'en' ? 'en' : 'zh-CN';
+        document.getElementById('subtitleText').textContent = t('subtitle');
+        document.getElementById('guideBtn').textContent = t('guide');
+        document.getElementById('themeBtn').textContent = t('themePrefix') + ((THEME_LABELS[state.lang] || THEME_LABELS.zh)[state.theme] || state.theme);
+        document.getElementById('langBtn').textContent = state.lang === 'zh' ? 'EN' : '中文';
+        document.getElementById('includeActiveLabel').textContent = t('includeActive');
+        document.getElementById('updateModalTitle').textContent = t('updateTitle');
+        document.getElementById('checkUpdateBtn').textContent = t('updateCheckBtn');
+        document.getElementById('updateNotesTitle').textContent = t('updateNotesTitle');
+        document.getElementById('updateCmdTitle').textContent = t('updateCmdTitle');
+        document.getElementById('copyUpdateCmdBtn').textContent = t('copyUpdateCmd');
+        renderVersionBadge();
+        const relayCurBtn = document.getElementById('relayCurrentBtn');
+        if (relayCurBtn) {
+          relayCurBtn.textContent = t('relayCurrent');
+          relayCurBtn.style.display = (isEmbedded && state.hostCapabilities && state.hostCapabilities.message) ? '' : 'none';
+        }
+        document.getElementById('scanBtn').textContent = t('scan');
+        document.getElementById('refreshBtn').textContent = t('refresh');
+        document.getElementById('lblActiveChains').textContent = t('activeChains');
+        document.getElementById('lblTotalRelays').textContent = t('totalRelays');
+        document.getElementById('lblDeadEnds').textContent = t('deadEnds');
+        document.getElementById('lblTokensSaved').textContent = t('tokensSaved');
+        document.getElementById('searchInput').placeholder = t('searchPlaceholder');
+        document.getElementById('tabActive').textContent = t('tabActive');
+        document.getElementById('tabCompleted').textContent = t('tabCompleted');
+        document.getElementById('tabLessons').textContent = t('tabLessons');
+      }
+
+      function statusLabel(st) {
+        if (st === 'completed') return t('statusCompleted');
+        if (st === 'superseded') return t('statusSuperseded');
+        if (st === 'archived') return t('statusArchived');
+        return t('statusActive');
+      }
+
+      function renderProjects(projects) {
+        const sel = document.getElementById('projectSelect');
+        const opts = ['<option value="">' + esc(t('allProjects')) + '</option>'];
+        for (const p of projects || []) {
+          const selected = p.projectKey === state.project ? ' selected' : '';
+          opts.push('<option value="' + esc(p.projectKey) + '"' + selected + '>' + esc(p.projectLabel) + ' (' + p.totalCount + ')</option>');
+        }
+        sel.innerHTML = opts.join('');
+      }
+
+      function formatHighlightedBrief(md) {
+        return esc(md || '')
+          .split('\n')
+          .map((line) => {
+            const bolded = line.replace(/\*\*([^*]+)\*\*/g, '<span class="brief-strong">$1</span>');
+            if (bolded.startsWith('# ')) return '<span class="brief-h1">' + bolded + '</span>';
+            if (bolded.startsWith('## ')) return '<span class="brief-h2">' + bolded + '</span>';
+            if (bolded.startsWith('&gt; ')) return '<span class="brief-quote">' + bolded + '</span>';
+            return bolded;
+          })
+          .join('\n');
+      }
+
+      function renderGuideBanner() {
+        return '';
+      }
+
+      function wireGuideDismiss() {}
+
+      function getTourSteps() {
+        return (I18N[state.lang] || I18N.zh).tour || I18N.zh.tour;
+      }
+
+      function isVisibleRect(target) {
+        if (!target) return false;
+        const style = getComputedStyle(target);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+        const r = target.getBoundingClientRect();
+        return r.width > 4 && r.height > 4;
+      }
+
+      function positionTourStep() {
+        if (!state.tourActive) return;
+        const step = getTourSteps()[state.tourStep];
+        if (!step) return;
+        const vw = document.documentElement.clientWidth;
+        const vh = document.documentElement.clientHeight;
+        let target = document.querySelector(step.selector);
+        if (!isVisibleRect(target) && step.fallbackSelector) {
+          target = document.querySelector(step.fallbackSelector);
+        }
+        if (!isVisibleRect(target)) {
+          target = document.querySelector('.topbar');
+        }
+        const rect = target.getBoundingClientRect();
+        const pad = 5;
+        const rawLeft = Math.max(4, rect.left - pad);
+        const rawTop = Math.max(4, rect.top - pad);
+        const rawRight = Math.min(vw - 4, rect.right + pad);
+        let rawBottom = Math.min(vh - 4, rect.bottom + pad);
+        if (step.maxHeightRatio) {
+          rawBottom = Math.min(rawBottom, rawTop + Math.max(150, Math.round(vh * step.maxHeightRatio)));
+        }
+        const spW = Math.max(24, rawRight - rawLeft);
+        const spH = Math.max(24, rawBottom - rawTop);
+
+        const sp = document.getElementById('tourSpotlight');
+        const pop = document.getElementById('tourPopover');
+        sp.style.left = Math.round(rawLeft) + 'px';
+        sp.style.top = Math.round(rawTop) + 'px';
+        sp.style.width = Math.round(spW) + 'px';
+        sp.style.height = Math.round(spH) + 'px';
+
+        const popRect = pop.getBoundingClientRect();
+        const popW = popRect.width || Math.min(340, vw - 24);
+        const popH = popRect.height || 180;
+        const gap = 12;
+
+        let popTop;
+        let popLeft;
+        const spaceBelow = vh - rawBottom - gap - 10;
+        const spaceAbove = rawTop - gap - 10;
+
+        if (spaceBelow >= popH) {
+          popTop = rawBottom + gap;
+          popLeft = rawLeft;
+        } else if (spaceAbove >= popH) {
+          popTop = rawTop - popH - gap;
+          popLeft = rawLeft;
+        } else if (rawLeft > popW + gap + 12) {
+          popTop = Math.max(10, Math.min(vh - popH - 10, rawTop));
+          popLeft = rawLeft - popW - gap;
+        } else if (vw - rawRight > popW + gap + 12) {
+          popTop = Math.max(10, Math.min(vh - popH - 10, rawTop));
+          popLeft = rawRight + gap;
+        } else {
+          popTop = Math.max(10, vh - popH - 12);
+          popLeft = Math.round((vw - popW) / 2);
+        }
+
+        popLeft = Math.max(12, Math.min(vw - popW - 12, popLeft));
+        popTop = Math.max(10, Math.min(vh - popH - 10, popTop));
+
+        pop.style.left = Math.round(popLeft) + 'px';
+        pop.style.top = Math.round(popTop) + 'px';
+      }
+
+      function renderTourStep(idx) {
+        const steps = getTourSteps();
+        state.tourStep = Math.max(0, Math.min(steps.length - 1, idx));
+        const step = steps[state.tourStep];
+        const isLast = state.tourStep === steps.length - 1;
+        document.getElementById('tourStepPill').textContent = (state.tourStep + 1) + ' / ' + steps.length;
+        document.getElementById('tourTitle').textContent = step.title;
+        document.getElementById('tourBody').innerHTML = step.body;
+        document.getElementById('tourSkipBtn').textContent = t('tourSkip');
+        const prevBtn = document.getElementById('tourPrevBtn');
+        prevBtn.textContent = t('tourPrev');
+        prevBtn.style.visibility = state.tourStep === 0 ? 'hidden' : 'visible';
+        document.getElementById('tourNextBtn').textContent = isLast ? t('tourDone') : t('tourNext');
+        document.getElementById('tourDots').innerHTML = steps
+          .map((_, i) => '<span class="tour-dot' + (i === state.tourStep ? ' is-active' : '') + '"></span>')
+          .join('');
+        requestAnimationFrame(positionTourStep);
+      }
+
+      function startTour(stepIdx = 0) {
+        document.getElementById('updateModal')?.classList.remove('open');
+        state.tourActive = true;
+        document.getElementById('tourBackdrop').classList.add('is-open');
+        document.getElementById('tourSpotlight').classList.add('is-open');
+        document.getElementById('tourPopover').classList.add('is-open');
+        renderTourStep(stepIdx);
+      }
+
+      function finishTour(persist = true) {
+        state.tourActive = false;
+        document.getElementById('tourBackdrop').classList.remove('is-open');
+        document.getElementById('tourSpotlight').classList.remove('is-open');
+        document.getElementById('tourPopover').classList.remove('is-open');
+        if (persist && !state.tourCompleted) {
+          state.tourCompleted = true;
+          callTool('board_set_pref', { onboardingDismissed: true }).catch(() => {});
+        }
+      }
+
+      function render() {
+        applyThemeAndLang();
+        const snap = state.snapshot;
+        if (!snap) return;
+
+        const stats = snap.stats || {};
+        document.getElementById('statActiveChains').textContent = String(stats.activeChains || 0);
+        document.getElementById('statTotalRelays').textContent = String(stats.totalHandoffs || 0);
+        document.getElementById('statDeadEnds').textContent = String(stats.deadEndsAvoided || 0);
+        document.getElementById('statTokensSaved').textContent = formatTokens(stats.totalTokensSaved || 0);
+
+        renderProjects(snap.projects);
+
+        document.querySelectorAll('.tab').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.tab === state.tab);
+        });
+
+        const listPane = document.getElementById('listPane');
+        const mainPane = document.getElementById('mainPane');
+
+        if (state.tab === 'lessons') {
+          const lessons = snap.lessons || [];
+          if (lessons.length === 0) {
+            listPane.innerHTML = '<div class="empty"><p>' + esc(t('noLessons')) + '</p></div>';
+            mainPane.innerHTML = renderGuideBanner() + '<div class="empty"><h3>' + esc(t('tabLessons')) + '</h3><p>' + esc(t('noLessons')) + '</p></div>';
+            wireGuideDismiss();
+            return;
+          }
+          listPane.innerHTML = lessons.map((l) => (
+            '<div class="chain-card">' +
+              '<div class="chain-title">' + esc(l.title) + '</div>' +
+              '<div class="chain-meta">' +
+                '<span class="pill">' + esc(l.scope === 'global' ? '跨项目' : l.originProject || '项目内') + '</span>' +
+                ((l.tags || []).slice(0, 2).map((tag) => '<span class="pill-dark pill">' + esc(tag) + '</span>').join('')) +
+              '</div>' +
+            '</div>'
+          )).join('');
+
+          mainPane.innerHTML = renderGuideBanner() + lessons.map((l) => (
+            '<div class="detail-card">' +
+              '<div class="detail-head">' +
+                '<div>' +
+                  '<div class="detail-title">' + esc(l.title) + '</div>' +
+                  '<div class="chain-meta"><span class="pill">' + esc(l.originProject || 'Global') + '</span>' +
+                  ((l.tags || []).map((tag) => '<span class="pill pill-dark">' + esc(tag) + '</span>').join('')) + '</div>' +
+                '</div>' +
+                '<button class="btn btn-sm" data-del-lesson="' + esc(l.id) + '" type="button">' + esc(t('deleteLesson')) + '</button>' +
+              '</div>' +
+              '<div class="box">' + esc(l.summary) + '</div>' +
+            '</div>'
+          )).join('');
+          mainPane.querySelectorAll('[data-del-lesson]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              await callTool('board_delete_handoff', { lessonId: btn.dataset.delLesson });
+              showToast(t('deleted'));
+              await loadSnapshot();
+            });
+          });
+          wireGuideDismiss();
+          return;
+        }
+
+        const chains = (snap.chains || []).filter((c) => {
+          if (state.tab === 'active') return c.status === 'active';
+          return c.status === 'completed' || c.status === 'archived';
+        });
+
+        if (chains.length === 0) {
+          listPane.innerHTML = '<div class="empty"><p>' + esc(t('noMatch')) + '</p></div>';
+          mainPane.innerHTML =
+            renderGuideBanner() +
+            '<div class="empty"><h3>' + esc(t('emptyTitle')) + '</h3><p>' + esc(t('emptyBody')) + '</p>' +
+            '<div class="toolbar" style="justify-content:center;">' +
+              '<button class="btn btn-sm btn-accent" id="emptyScanBtn" type="button">' + esc(t('scan')) + '</button>' +
+              '<button class="btn btn-sm" id="emptySeedBtn" type="button">' + esc(t('seed')) + '</button>' +
+            '</div></div>';
+          wireGuideDismiss();
+          document.getElementById('emptyScanBtn')?.addEventListener('click', runHistoryScan);
+          document.getElementById('emptySeedBtn')?.addEventListener('click', async () => {
+            await callTool('board_seed_demo', {});
+            showToast(t('seeded'));
+            await loadSnapshot();
+          });
+          return;
+        }
+
+        let selectedChain = chains.find((c) => c.chainId === state.selectedChainId) || chains[0];
+        state.selectedChainId = selectedChain.chainId;
+        const legs = selectedChain.legs || [];
+        let selectedLeg = legs.find((l) => l.id === state.selectedLegId) || legs[legs.length - 1];
+        state.selectedLegId = selectedLeg ? selectedLeg.id : null;
+
+        listPane.innerHTML = chains.map((c) => (
+          '<div class="chain-card' + (c.chainId === selectedChain.chainId ? ' active' : '') + '" data-chain-id="' + esc(c.chainId) + '">' +
+            '<div class="chain-title">' + esc(c.title) + '</div>' +
+            '<div class="chain-meta">' +
+              '<span class="pill">' + esc(c.projectLabel) + '</span>' +
+              '<span class="pill pill-dark">' + esc(c.legCount + (state.lang === 'zh' ? ' 棒接力' : ' legs')) + '</span>' +
+              (c.legs && c.legs.some((l) => Number(l.contextPercentBefore) >= 60) ? '<span class="pill pill-warn">' + esc(t('heavyBadge')) + '</span>' : '') +
+              (c.deadEndsCount > 0 ? '<span class="pill pill-warn">✕ ' + c.deadEndsCount + '</span>' : '') +
+              '<span>~' + esc(formatTokens(c.tokensSaved)) + '</span>' +
+            '</div>' +
+          '</div>'
+        )).join('');
+
+        listPane.querySelectorAll('[data-chain-id]').forEach((card) => {
+          card.addEventListener('click', () => {
+            state.selectedChainId = card.dataset.chainId;
+            state.selectedLegId = null;
+            render();
+          });
+        });
+
+        // Build Relay Track HTML
+        const trackHtml = legs.map((leg, idx) => {
+          const ctxBadge = leg.contextPercentBefore ? (leg.contextPercentBefore + '%→0%') : statusLabel(leg.status);
+          const node =
+            '<button class="leg-node' + (selectedLeg && leg.id === selectedLeg.id ? ' active' : '') + '" data-leg-id="' + esc(leg.id) + '" type="button">' +
+              '<div class="leg-num">' + esc(t('legPrefix') + leg.stepIndex + t('legSuffix')) + ' · ' + esc(ctxBadge) + '</div>' +
+              '<div class="leg-sub">' + esc(leg.sourceTool || 'agent') + (leg.gitSnapshot && leg.gitSnapshot.branch ? ' · ' + leg.gitSnapshot.branch : '') + '</div>' +
+            '</button>';
+          return idx < legs.length - 1 ? node + '<span class="leg-arrow">→</span>' : node;
+        }).join('');
+
+        const pulseItems = snap.crossProjectPulse || [];
+        const pulseHtml = pulseItems.length > 0 ? (
+          '<div class="pulse-bar">' +
+            '<div class="section-title">' + esc(t('pulseTitle')) + '</div>' +
+            '<ul class="bullet-list">' +
+              pulseItems.map((p) => '<li><strong>[' + esc(p.projectLabel) + ']</strong> ' + esc(p.title) + ' — ' + esc(p.progressSummary) + '</li>').join('') +
+            '</ul>' +
+          '</div>'
+        ) : '';
+
+        if (!selectedLeg) {
+          mainPane.innerHTML = pulseHtml;
+          return;
+        }
+
+        const preferencesHtml = (selectedLeg.userPreferences && selectedLeg.userPreferences.length > 0)
+          ? '<div class="section-block block-decisions"><div class="section-title">' + esc(t('userPreferences')) + '</div><ul class="bullet-list">' +
+            selectedLeg.userPreferences.map((p) => '<li>' + esc(typeof p === 'string' ? p : (p.preference || p.text || '')) + '</li>').join('') +
+            '</ul></div>'
+          : '';
+
+        const decisionsHtml = (selectedLeg.decisions && selectedLeg.decisions.length > 0)
+          ? '<div class="section-block block-decisions"><div class="section-title">' + esc(t('decisions')) + '</div><ul class="bullet-list">' +
+            selectedLeg.decisions.map((d) => '<li><strong>' + esc(d.decision) + '</strong>' + (d.rationale ? ' — ' + esc(d.rationale) : '') + '</li>').join('') +
+            '</ul></div>'
+          : '';
+
+        const deadEndsHtml = (selectedLeg.deadEnds && selectedLeg.deadEnds.length > 0)
+          ? '<div class="dead-end-box"><div class="section-title" style="color:inherit;">' + esc(t('deadEndsTitle')) + '</div><ul class="bullet-list">' +
+            selectedLeg.deadEnds.map((d) => '<li><strong>✕ ' + esc(d.attempt) + '</strong> → ' + esc(d.reason) + '</li>').join('') +
+            '</ul></div>'
+          : '';
+
+        const git = selectedLeg.gitSnapshot || {};
+        const gitSummary = git.branch
+          ? '<div class="chain-meta" style="margin-top:6px;"><span class="pill pill-dark">' + esc(t('branch') + ': ' + git.branch) + '</span>' +
+            (Array.isArray(git.dirtyFiles) && git.dirtyFiles.length > 0 ? '<span class="pill">' + git.dirtyFiles.length + ' ' + esc(t('dirtyCount')) + '</span>' : '') +
+            '</div>'
+          : '';
+
+        const keyFilesHtml = (selectedLeg.keyFiles && selectedLeg.keyFiles.length > 0)
+          ? '<div class="section-block block-files"><div class="section-title">' + esc(t('keyFilesTitle')) + '</div><div class="file-chips">' +
+            selectedLeg.keyFiles.map((f) => {
+              const p = typeof f === 'string' ? f : (f.path || '');
+              const role = typeof f === 'object' && f.role ? f.role : '';
+              const base = p.split('/').pop() || p;
+              return (
+                '<button class="file-chip" type="button" data-open-file="' + esc(p) + '">' +
+                  '<div style="min-width:0;">' +
+                    '<div class="file-chip-name">📄 ' + esc(base) + (role ? ' <span class="pill" style="margin-left:4px;">' + esc(role) + '</span>' : '') + '</div>' +
+                    '<div class="file-chip-path">' + esc(p) + '</div>' +
+                  '</div>' +
+                  '<span class="pill pill-dark" style="flex-shrink:0;">打开</span>' +
+                '</button>'
+              );
+            }).join('') +
+            '</div></div>'
+          : '';
+
+        const seenItHtml = (selectedLeg.seenItRefs && selectedLeg.seenItRefs.length > 0)
+          ? '<div><div class="section-title">' + esc(t('seenItRefs')) + '</div><ul class="bullet-list">' +
+            selectedLeg.seenItRefs.map((r) => '<li>' + esc(r.title || r.url || r.sourceId) + (r.url ? ' (' + esc(r.url) + ')' : '') + '</li>').join('') +
+            '</ul></div>'
+          : '';
+
+        const nextStepsHtml = (selectedLeg.nextSteps && selectedLeg.nextSteps.length > 0)
+          ? '<div><div class="section-title">' + esc(t('nextSteps')) + '</div><ol class="bullet-list">' +
+            selectedLeg.nextSteps.map((s) => '<li>' + esc(s) + '</li>').join('') +
+            '</ol></div>'
+          : '';
+
+        const toggleStatus = selectedChain.status === 'completed' ? 'active' : 'completed';
+        const toggleLabel = selectedChain.status === 'completed' ? t('reopen') : t('markDone');
+
+        const isHistoryCard = selectedLeg.sourceTool === 'antigravity-history';
+        const capturedLabel = isHistoryCard ? t('capturedHistory') : t('capturedLive');
+        const primaryBodyBlocks = isHistoryCard
+          ? '<div class="section-block block-goal"><div class="section-title">' + esc(t('historyProgress')) + '</div><div class="box">' + esc(selectedLeg.progressSummary || '-') + '</div>' + gitSummary + '</div>' +
+            preferencesHtml +
+            decisionsHtml +
+            deadEndsHtml +
+            '<div class="section-block block-progress"><div class="section-title">' + esc(t('historyOrigin')) + '</div><div class="box">' + esc(selectedLeg.goal) + '</div></div>'
+          : '<div class="section-block block-goal"><div class="section-title">' + esc(t('goal')) + '</div><div class="box">' + esc(selectedLeg.goal) + '</div></div>' +
+            preferencesHtml +
+            decisionsHtml +
+            deadEndsHtml +
+            '<div class="section-block block-progress"><div class="section-title">' + esc(t('progressGit')) + '</div><div class="box">' + esc(selectedLeg.progressSummary || '-') + '</div>' + gitSummary + '</div>';
+        const noticeHtml = state.actionNotice
+          ? '<div class="action-notice' + (state.actionNotice.warn ? ' warn' : '') + '">' + esc(state.actionNotice.text) + '</div>'
+          : '';
+        const delLabel = state.confirmDeleteChainId === selectedChain.chainId ? t('deleteConfirm') : t('deleteChain');
+
+        mainPane.innerHTML =
+          renderGuideBanner() +
+          '<section class="relay-strip">' +
+            '<div class="relay-strip-head">' +
+              '<div class="relay-strip-title">' + esc(t('relayTrack')) + '</div>' +
+              '<div class="toolbar">' +
+                '<button class="btn btn-sm btn-accent" id="spawnRelayBtn" type="button">' + esc(t('spawnRelay')) + '</button>' +
+                '<button class="btn btn-sm" id="copyBriefBtn" type="button">' + esc(t('copyBrief')) + '</button>' +
+                '<button class="btn btn-sm" id="toggleStatusBtn" type="button">' + esc(toggleLabel) + '</button>' +
+                '<button class="btn btn-sm" id="delChainBtn" type="button" title="' + esc(t('deleteSafeHint')) + '">' + esc(delLabel) + '</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="relay-track">' + trackHtml + '</div>' +
+            noticeHtml +
+          '</section>' +
+          '<section class="detail-card">' +
+            '<div class="detail-head">' +
+              '<div>' +
+                '<h2 class="detail-title">' + esc(selectedLeg.title) + '</h2>' +
+                '<div class="chain-meta">' +
+                  '<span class="captured-badge">' + esc(capturedLabel) + '</span>' +
+                  '<span class="pill">' + esc(selectedLeg.projectLabel) + '</span>' +
+                  '<span class="pill pill-dark">' + esc(statusLabel(selectedLeg.status)) + '</span>' +
+                  '<span class="pill">' + esc(selectedLeg.sourceTool || 'antigravity') + '</span>' +
+                  '<span>~' + esc(formatTokens(selectedLeg.estimatedTokensSaved)) + ' tokens</span>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            primaryBodyBlocks +
+            keyFilesHtml +
+            seenItHtml +
+            nextStepsHtml +
+            '<div class="brief-card"><div class="brief-card-head"><span>' + esc(t('briefTitle')) + '</span><span class="pill pill-dark">' + esc(t('briefBadge')) + '</span></div><pre class="brief-pre">' + formatHighlightedBrief(selectedLeg.briefMarkdown || '') + '</pre></div>' +
+          '</section>' +
+          pulseHtml;
+
+        wireGuideDismiss();
+
+        mainPane.querySelectorAll('[data-open-file]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const filePath = btn.dataset.openFile || '';
+            if (!filePath) return;
+            let opened = false;
+            if (isEmbedded) {
+              try {
+                const uri = 'file://' + encodeURI(filePath).replace(/#/g, '%23');
+                const res = await sendMcpMessage('com.google.antigravity/toggle-aux-pane', {
+                  tabType: 'fileView',
+                  uri,
+                });
+                if (res && !res.isError) opened = true;
+              } catch {
+                // fallback to copying path
+              }
+            }
+            if (opened) {
+              showToast(t('fileOpened'));
+            } else {
+              await copyTextReliable(filePath);
+              showToast(t('filePathCopied'));
+            }
+          });
+        });
+
+        mainPane.querySelectorAll('[data-leg-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.selectedLegId = btn.dataset.legId;
+            render();
+          });
+        });
+
+        document.getElementById('spawnRelayBtn')?.addEventListener('click', async (ev) => {
+          const btn = ev.currentTarget;
+          btn.disabled = true;
+          btn.textContent = t('spawning');
+          state.actionNotice = null;
+          try {
+            const res = await callTool('board_spawn_relay', { handoffId: selectedLeg.id, chainId: selectedChain.chainId });
+            if (!res || !res.handoffId || !res.briefMarkdown) {
+              throw new Error('该交接记录已被移除，已为你刷新最新列表');
+            }
+            const freshBrief = res.briefMarkdown;
+            let spawned = Boolean(res.spawned);
+
+            // In Antigravity side pane / inline MCP App, use native ui/message with target:"new"
+            if (!spawned && isEmbedded && state.hostCapabilities && state.hostCapabilities.message) {
+              try {
+                const msgRes = await sendMcpMessage('ui/message', {
+                  role: 'user',
+                  content: { type: 'text', text: freshBrief },
+                  _meta: { 'com.google.antigravity/message': { target: 'new' } },
+                });
+                if (!msgRes || !msgRes.isError) {
+                  spawned = true;
+                }
+              } catch {
+                // fall back to clipboard + clear inline notice below
+              }
+            }
+
+            if (spawned) {
+              state.actionNotice = { warn: false, text: t('spawnedOk') };
+              showToast(t('spawnedOk'));
+            } else {
+              await copyTextReliable(freshBrief);
+              state.actionNotice = { warn: true, text: t('spawnManual') };
+              showToast(t('copied'));
+            }
+            await loadSnapshot();
+          } catch (err) {
+            state.actionNotice = { warn: true, text: '触发失败：' + (err && err.message ? err.message : String(err)) };
+            await loadSnapshot();
+          } finally {
+            btn.disabled = false;
+            btn.textContent = t('spawnRelay');
+          }
+        });
+
+        document.getElementById('copyBriefBtn')?.addEventListener('click', async () => {
+          await copyTextReliable(selectedLeg.briefMarkdown || '');
+          state.actionNotice = { warn: false, text: t('copied') };
+          showToast(t('copied'));
+          render();
+        });
+
+        document.getElementById('toggleStatusBtn')?.addEventListener('click', async () => {
+          state.confirmDeleteChainId = null;
+          await callTool('handoff_update_status', { chainId: selectedChain.chainId, status: toggleStatus });
+          showToast(t('updated'));
+          await loadSnapshot();
+        });
+
+        document.getElementById('delChainBtn')?.addEventListener('click', async () => {
+          if (state.confirmDeleteChainId !== selectedChain.chainId) {
+            state.confirmDeleteChainId = selectedChain.chainId;
+            state.actionNotice = { warn: true, text: t('deleteSafeHint') + '（再点一次确认移除）' };
+            render();
+            return;
+          }
+          state.confirmDeleteChainId = null;
+          state.actionNotice = null;
+          await callTool('board_delete_handoff', { chainId: selectedChain.chainId });
+          state.selectedChainId = null;
+          state.selectedLegId = null;
+          showToast(t('deleted'));
+          await loadSnapshot();
+        });
+      }
+
+      function renderVersionBadge() {
+        const badge = document.getElementById('versionBadgeBtn');
+        const badgeText = document.getElementById('versionBadgeText');
+        const curEl = document.getElementById('updateCurrentText');
+        const statusEl = document.getElementById('updateStatusText');
+        const notesWrap = document.getElementById('updateNotesWrap');
+        const notesBody = document.getElementById('updateNotesBody');
+        const v = state.version || '0.2.0';
+        const info = state.updateInfo;
+        if (curEl) curEl.textContent = 'Pass On v' + v;
+        if (badge && badgeText) {
+          if (info && info.hasUpdate) {
+            badge.classList.add('has-update');
+            badgeText.textContent = 'v' + v + ' · ' + t('badgeUpdateTag') + ' v' + info.latestVersion;
+          } else {
+            badge.classList.remove('has-update');
+            badgeText.textContent = 'v' + v;
+          }
+        }
+        if (statusEl) {
+          if (!info) {
+            statusEl.textContent = t('updateHintIdle');
+          } else if (info.status === 'update_available') {
+            statusEl.textContent = t('updateAvailable') + ' v' + info.latestVersion;
+          } else if (info.status === 'up_to_date') {
+            statusEl.textContent = t('updateUpToDate') + ' (v' + v + ')';
+          } else if (info.status === 'no_release') {
+            statusEl.textContent = 'v' + v + ' · ' + t('updateNoRelease');
+          } else {
+            statusEl.textContent = t('updateOffline');
+          }
+        }
+        if (notesWrap && notesBody) {
+          if (info && info.notes) {
+            notesWrap.style.display = 'block';
+            notesBody.textContent = info.notes;
+          } else {
+            notesWrap.style.display = 'none';
+          }
+        }
+      }
+
+      async function runUpdateCheck(silent = false) {
+        const btn = document.getElementById('checkUpdateBtn');
+        if (btn && !silent) {
+          btn.disabled = true;
+          btn.textContent = t('updateChecking');
+        }
+        try {
+          const info = await callTool('board_check_update', {});
+          if (info && typeof info === 'object') {
+            state.updateInfo = info;
+            if (info.currentVersion) state.version = info.currentVersion;
+            renderVersionBadge();
+            if (!silent && info.hasUpdate) {
+              showToast(t('updateAvailable') + ' v' + info.latestVersion);
+            }
+          }
+        } catch {
+          if (!silent) {
+            state.updateInfo = { status: 'offline', currentVersion: state.version, latestVersion: state.version, hasUpdate: false, notes: '' };
+            renderVersionBadge();
+          }
+        } finally {
+          if (btn && !silent) {
+            btn.disabled = false;
+            btn.textContent = t('updateCheckBtn');
+          }
+        }
+      }
+
+      async function loadSnapshot() {
+        try {
+          const data = await callTool('board_get_snapshot', {
+            project: state.project || undefined,
+            query: state.query || undefined,
+            status: 'all',
+          });
+          state.snapshot = data;
+          if (data && data.version) state.version = data.version;
+          if (data && data.prefs) {
+            if (THEMES.includes(data.prefs.theme)) state.theme = data.prefs.theme;
+            if (data.prefs.lang === 'zh' || data.prefs.lang === 'en') state.lang = data.prefs.lang;
+          }
+          if (!state.guideInitDone && data) {
+            state.guideInitDone = true;
+            state.tourCompleted = Boolean(data.onboardingDismissed);
+            render();
+            if (!state.tourCompleted) {
+              setTimeout(() => startTour(0), 180);
+            }
+            return;
+          }
+          render();
+          if (state.tourActive) {
+            requestAnimationFrame(positionTourStep);
+          }
+        } catch (err) {
+          document.getElementById('mainPane').innerHTML = '<div class="empty"><h3>Pass On</h3><p>' + esc(err.message || String(err)) + '</p></div>';
+        }
+      }
+
+      // Wire static controls
+      document.getElementById('versionBadgeBtn').addEventListener('click', () => {
+        renderVersionBadge();
+        document.getElementById('updateModal').classList.add('open');
+        if (!state.updateInfo) runUpdateCheck(false);
+      });
+      document.getElementById('closeUpdateBtn').addEventListener('click', () => {
+        document.getElementById('updateModal').classList.remove('open');
+      });
+      document.getElementById('updateModal').addEventListener('click', (e) => {
+        if (e.target.id === 'updateModal') document.getElementById('updateModal').classList.remove('open');
+      });
+      document.getElementById('checkUpdateBtn').addEventListener('click', () => runUpdateCheck(false));
+      document.getElementById('copyUpdateCmdBtn').addEventListener('click', async () => {
+        await copyTextReliable(document.getElementById('updateCmdBody')?.textContent || '');
+        showToast(t('copiedUpdateCmd'));
+      });
+
+      document.getElementById('guideBtn').addEventListener('click', () => {
+        startTour(0);
+      });
+      document.getElementById('tourSkipBtn').addEventListener('click', () => finishTour(true));
+      document.getElementById('tourBackdrop').addEventListener('click', () => finishTour(true));
+      document.getElementById('tourPrevBtn').addEventListener('click', () => {
+        if (state.tourStep > 0) renderTourStep(state.tourStep - 1);
+      });
+      document.getElementById('tourNextBtn').addEventListener('click', () => {
+        if (state.tourStep >= getTourSteps().length - 1) finishTour(true);
+        else renderTourStep(state.tourStep + 1);
+      });
+      window.addEventListener('resize', () => {
+        if (state.tourActive) requestAnimationFrame(positionTourStep);
+      });
+      window.addEventListener('scroll', () => {
+        if (state.tourActive) requestAnimationFrame(positionTourStep);
+      }, true);
+      window.addEventListener('keydown', (e) => {
+        if (!state.tourActive) return;
+        if (e.key === 'Escape') {
+          finishTour(true);
+        } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+          e.preventDefault();
+          if (state.tourStep >= getTourSteps().length - 1) finishTour(true);
+          else renderTourStep(state.tourStep + 1);
+        } else if (e.key === 'ArrowLeft' && state.tourStep > 0) {
+          e.preventDefault();
+          renderTourStep(state.tourStep - 1);
+        }
+      });
+
+      document.getElementById('themeBtn').addEventListener('click', async () => {
+        const idx = THEMES.indexOf(state.theme);
+        state.theme = THEMES[(idx + 1) % THEMES.length];
+        applyThemeAndLang();
+        await callTool('board_set_pref', { theme: state.theme });
+      });
+
+      document.getElementById('langBtn').addEventListener('click', async () => {
+        state.lang = state.lang === 'zh' ? 'en' : 'zh';
+        render();
+        await callTool('board_set_pref', { lang: state.lang });
+      });
+
+      document.getElementById('relayCurrentBtn')?.addEventListener('click', async () => {
+        try {
+          await sendMcpMessage('ui/message', {
+            role: 'user',
+            content: { type: 'text', text: '请使用 Pass On 整理当前窗口的工作进度、已拍板决定、踩过的死路和下一步，帮我换个新窗口继续。' },
+          });
+          showToast(t('relayCurrentSent'));
+        } catch (err) {
+          showToast((err && err.message) || '发送失败');
+        }
+      });
+
+      async function runHistoryScan() {
+        const btn = document.getElementById('scanBtn');
+        const includeRecentActive = Boolean(document.getElementById('includeActiveChk')?.checked);
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = t('scanning');
+        }
+        try {
+          const res = await callTool('board_scan_history', { days: 14, limit: 25, includeRecentActive });
+          const imported = (res && (res.imported ?? res.importedCount)) || 0;
+          const updated = (res && (res.updated ?? res.updatedCount)) || 0;
+          showToast(t('scanDone').replace('{imported}', String(imported)).replace('{updated}', String(updated)));
+          await loadSnapshot();
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = t('scan');
+          }
+        }
+      }
+
+      document.getElementById('scanBtn').addEventListener('click', runHistoryScan);
+
+      document.getElementById('refreshBtn').addEventListener('click', () => loadSnapshot());
+
+      document.getElementById('projectSelect').addEventListener('change', (e) => {
+        state.project = e.target.value;
+        state.selectedChainId = null;
+        state.selectedLegId = null;
+        loadSnapshot();
+      });
+
+      let searchTimer = null;
+      document.getElementById('searchInput').addEventListener('input', (e) => {
+        state.query = e.target.value.trim();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => loadSnapshot(), 180);
+      });
+
+      document.querySelectorAll('.tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.tab = btn.dataset.tab;
+          render();
+        });
+      });
+
+      async function init() {
+        detectInitialHostTheme();
+        if (isEmbedded) {
+          try {
+            const initRes = await sendMcpMessage('ui/initialize', {
+              appInfo: { name: 'pass-on', version: '0.2.0' },
+              appCapabilities: {},
+              protocolVersion: '2026-01-26',
+            });
+            if (initRes && initRes.hostCapabilities) {
+              state.hostCapabilities = initRes.hostCapabilities;
+            }
+            if (initRes && initRes.hostContext && initRes.hostContext.theme) {
+              applyHostTheme(initRes.hostContext.theme);
+            }
+            window.parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*');
+          } catch {
+            // proceed even if host does not reply to ui/initialize
+          }
+        }
+        await loadSnapshot();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

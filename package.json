@@ -1,0 +1,33 @@
+{
+  "name": "pass-on-mcp",
+  "version": "0.2.0",
+  "description": "Zero-dependency local working memory & hot session handoff MCP server + visual Relay Chain board for Antigravity, Codex, Claude Code, and Cursor.",
+  "type": "module",
+  "license": "MIT",
+  "author": "sptang2027",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "bin": {
+    "pass-on": "./src/cli.mjs",
+    "pass-on-mcp": "./src/cli.mjs"
+  },
+  "scripts": {
+    "start": "node src/cli.mjs",
+    "board": "node src/cli.mjs --board",
+    "test": "node --test --test-timeout=30000 tests/*.test.mjs",
+    "install:antigravity": "node scripts/install-plugin.mjs",
+    "install:codex": "node scripts/install-codex-plugin.mjs"
+  },
+  "keywords": [
+    "pass-on",
+    "handoff",
+    "working-memory",
+    "mcp",
+    "antigravity",
+    "codex",
+    "claude-code",
+    "zero-dependency",
+    "sqlite"
+  ]
+}

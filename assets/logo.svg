@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Pass On Logo">
+  <defs>
+    <linearGradient id="po-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#E3AC4C"/>
+      <stop offset="100%" stop-color="#C8872C"/>
+    </linearGradient>
+    <linearGradient id="po-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F6F1E2"/>
+      <stop offset="100%" stop-color="#E6DEC8"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#po-bg)" stroke="#3C3A34" stroke-width="5"/>
+  <rect x="16" y="16" width="96" height="96" rx="18" fill="#232D30" stroke="#3C3A34" stroke-width="3"/>
+  <!-- Relay Track -->
+  <path d="M32 76 C32 52, 64 52, 64 76 C64 96, 94 96, 94 56" fill="none" stroke="#6CE8A4" stroke-width="6" stroke-linecap="round"/>
+  <!-- Leg 1 Node -->
+  <circle cx="32" cy="76" r="10" fill="url(#po-card)" stroke="#3C3A34" stroke-width="3.5"/>
+  <circle cx="32" cy="76" r="4" fill="#D46B43"/>
+  <!-- Leg 2 Node -->
+  <circle cx="64" cy="76" r="9" fill="url(#po-card)" stroke="#3C3A34" stroke-width="3.5"/>
+  <circle cx="64" cy="76" r="3.5" fill="#2D6E96"/>
+  <!-- Active Relay Baton / Arrowhead -->
+  <circle cx="94" cy="48" r="13" fill="#D46B43" stroke="#FAF4E0" stroke-width="3.5"/>
+  <path d="M89 48 L98 48 M94 43 L99 48 L94 53" fill="none" stroke="#FAF4E0" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top micro indicator -->
+  <rect x="30" y="28" width="28" height="7" rx="3.5" fill="#6CE8A4" opacity="0.88"/>
+  <rect x="63" y="28" width="14" height="7" rx="3.5" fill="#EBE6D8" opacity="0.48"/>
+</svg>

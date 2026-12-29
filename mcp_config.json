@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "pass-on": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/src/cli.mjs"
+      ]
+    }
+  }
+}

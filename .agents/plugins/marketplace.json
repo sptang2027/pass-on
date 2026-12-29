@@ -1,0 +1,14 @@
+{
+  "name": "pass-on",
+  "owner": {
+    "name": "sptang2027",
+    "url": "https://github.com/sptang2027"
+  },
+  "plugins": [
+    {
+      "name": "pass-on",
+      "source": ".",
+      "description": "Hot session handoff and cross-project working memory for AI coding agents — zero dependencies."
+    }
+  ]
+}

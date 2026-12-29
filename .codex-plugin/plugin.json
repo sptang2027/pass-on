@@ -1,0 +1,44 @@
+{
+  "name": "pass-on",
+  "version": "0.2.0",
+  "description": "Hot session handoff and cross-project working memory for AI coding agents — zero dependencies.",
+  "author": {
+    "name": "sptang2027",
+    "url": "https://github.com/sptang2027"
+  },
+  "homepage": "https://github.com/sptang2027/pass-on",
+  "repository": "https://github.com/sptang2027/pass-on",
+  "license": "MIT",
+  "keywords": [
+    "pass-on",
+    "session-handoff",
+    "working-memory",
+    "relay",
+    "token-saving",
+    "local-first",
+    "sqlite"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Pass On",
+    "shortDescription": "Hot session handoff & working memory for AI coding agents",
+    "longDescription": "Zero-dependency local working memory and one-click hot session handoff across Antigravity, Codex, Claude Code, and Cursor. Keeps relay briefs concise, tracks dead ends to avoid repeating mistakes, and shares lightweight lessons across projects.",
+    "developerName": "sptang2027",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/sptang2027/pass-on",
+    "defaultPrompt": [
+      "打开 Pass On 面板，看看当前项目的任务接力链和避坑经验",
+      "把当前对话的工作进度整理成交接单，并一键热交接开一个新窗口继续",
+      "查看本项目近期未收尾的任务目录，接续上一次的工作记忆"
+    ],
+    "composerIcon": "./assets/logo.svg",
+    "logo": "./assets/logo.svg",
+    "brandColor": "#D79C3B"
+  }
+}
