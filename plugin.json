@@ -2,7 +2,7 @@
   "name": "pass-on",
   "displayName": "Pass On",
   "description": "Hot session handoff and cross-project working memory for AI coding agents. Relay long chats into fresh windows without losing progress — zero dependencies.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "打开 Pass On 面板，扫描并查看我最近真实的交接任务与接力链",

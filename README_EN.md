@@ -14,7 +14,7 @@
 
 Long coding sessions bloat context windows, burn tokens on every turn, and degrade after repeated compactions — yet opening a fresh chat wipes out your decisions and makes the new session repeat dead ends.
 
-**Pass On (v0.2.0)** bridges fresh sessions across **Antigravity, Codex, Claude Code, and Cursor** using a single zero-dependency local store (`Node.js >= 22.13` built-in `node:sqlite` + human-readable Markdown mirrors):
+**Pass On (v0.2.1)** bridges fresh sessions across **Antigravity, Codex, Claude Code, and Cursor** using a single zero-dependency local store (`Node.js >= 22.13` built-in `node:sqlite` + human-readable Markdown mirrors):
 
 - **Layer-1 Progressive Disclosure (<100-word catalog)**: `SessionStart` stays completely silent when there are no active tasks; when active chains exist, it injects only a tiny index so unrelated new chats pay near-zero overhead.
 - **Convergent Lossless Handoff Briefs + `keyFiles` Index**: Distills final converged intent, user preferences, settled decisions, and dead ends into a rich 1,200–1,800-character brief while discarding abandoned early detours. Attaches `{ path, role }` pointers for authoritative files so the fresh window reads zero extra files upfront and jumps straight to the right file on demand, with first-message anti-loop protection.

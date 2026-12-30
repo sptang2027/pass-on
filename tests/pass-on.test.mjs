@@ -1010,7 +1010,7 @@ test('mcp-server v0.2: board_scan_history & board_spawn_relay (auto & fallback)'
   const store = createPassOnStore({ baseDir: path.join(dir, 'store') });
   t.after(() => store.close());
 
-  assert.equal(SERVER_INFO.version, '0.2.0');
+  assert.equal(SERVER_INFO.version, '0.2.1');
   const listResp = await handleJsonRpcMessageAsync(store, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   const names = listResp.result.tools.map((tool) => tool.name);
   assert.ok(names.includes('handoff_scan_history'));
@@ -1218,17 +1218,40 @@ test('board_check_update: semver comparison & mocked release check', async (t) =
     store,
     { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'board_check_update', arguments: {} } },
     {
-      fetchImpl: async () => ({
+      fetchImpl: async (url) => ({
         ok: true,
         status: 200,
         async json() {
-          return { tag_name: 'v0.2.0', body: '' };
+          if (String(url).includes('plugin.json')) return { version: '0.2.1' };
+          return { tag_name: 'v0.2.1', body: '' };
         },
       }),
     }
   );
   assert.equal(curResp.result.structuredContent.status, 'up_to_date');
   assert.equal(curResp.result.structuredContent.hasUpdate, false);
+
+  // Fallback to raw main plugin.json when GitHub Releases returns 404 (no release created yet)
+  const fallbackResp = await handleJsonRpcMessageAsync(
+    store,
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'board_check_update', arguments: {} } },
+    {
+      fetchImpl: async (url) => {
+        if (String(url).includes('releases/latest')) {
+          return { ok: false, status: 404, async json() { return {}; } };
+        }
+        return { ok: true, status: 200, async json() { return { version: '0.3.5' }; } };
+      },
+    }
+  );
+  assert.equal(fallbackResp.result.structuredContent.status, 'update_available');
+  assert.equal(fallbackResp.result.structuredContent.hasUpdate, true);
+  assert.equal(fallbackResp.result.structuredContent.latestVersion, '0.3.5');
+
+  // Guard: UI startup must auto-check for updates silently & recheck on visibilitychange
+  const appHtml = fs.readFileSync(path.resolve(process.cwd(), 'ui/app.html'), 'utf8');
+  assert.match(appHtml, /await loadSnapshot\(\);\s*runUpdateCheck\(true\);/);
+  assert.match(appHtml, /visibilitychange/);
 });
 
 test('codex-review regressions: cross-project isolation, timestamp ordering, rescan brief sync, chain reopen, safe install target', async (t) => {

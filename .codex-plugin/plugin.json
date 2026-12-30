@@ -1,6 +1,6 @@
 {
   "name": "pass-on",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Hot session handoff and cross-project working memory for AI coding agents — zero dependencies.",
   "author": {
     "name": "sptang2027",

@@ -12,14 +12,31 @@ import { VALID_LANGS, VALID_STATUSES, VALID_THEMES } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_APP_HTML_PATH = path.resolve(__dirname, '../ui/app.html');
+const PLUGIN_MANIFEST_PATH = path.resolve(__dirname, '../plugin.json');
+const PACKAGE_JSON_PATH = path.resolve(__dirname, '../package.json');
 const MAX_RESOURCE_BYTES = 10 * 1024 * 1024;
+const SEMVER_RE = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+
+export function readInstalledVersion() {
+  for (const manifestPath of [PLUGIN_MANIFEST_PATH, PACKAGE_JSON_PATH]) {
+    try {
+      const raw = fs.readFileSync(manifestPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const match = typeof parsed?.version === 'string' && parsed.version.trim().match(SEMVER_RE);
+      if (match) return match[1];
+    } catch {
+      // Try next manifest
+    }
+  }
+  return '0.2.1';
+}
 
 export const PROTOCOL_VERSION = '2024-11-05';
 export const APP_RESOURCE_URI = 'ui://pass-on/app.html';
 export const APP_RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 export const SERVER_INFO = {
   name: 'pass-on-mcp',
-  version: '0.2.0',
+  version: readInstalledVersion(),
 };
 
 const APP_ONLY_META = {
@@ -559,7 +576,7 @@ function dispatchSyncTool(store, name, args, options = {}) {
         status: args.status || 'all',
       });
       return {
-        payload: { ...snapshot, version: SERVER_INFO.version },
+        payload: { ...snapshot, version: readInstalledVersion() },
         summaryText:
           name === 'open_pass_on_board'
             ? `Pass On 面板已就绪：共 ${snapshot.stats.totalChains} 条接力链（${snapshot.stats.activeChains} 条活跃），累计节省 ${snapshot.stats.totalTokensSaved} Token。`
@@ -622,36 +639,103 @@ function compareSemver(a, b) {
 }
 
 async function checkLatestRelease(fetchImpl = globalThis.fetch) {
-  const currentVersion = SERVER_INFO.version;
+  const currentVersion = readInstalledVersion();
   const repoUrl = 'https://github.com/sptang2027/pass-on';
   const apiUrl = 'https://api.github.com/repos/sptang2027/pass-on/releases/latest';
+  const rawManifestUrl = `https://raw.githubusercontent.com/sptang2027/pass-on/main/plugin.json?t=${Date.now()}`;
   if (typeof fetchImpl !== 'function') {
     return { status: 'offline', currentVersion, latestVersion: currentVersion, hasUpdate: false, repoUrl, notes: '' };
   }
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 5000);
   try {
-    const resp = await fetchImpl(apiUrl, {
-      signal: ac.signal,
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `pass-on/${currentVersion}` },
-    });
-    if (resp.status === 404) {
-      return { status: 'no_release', currentVersion, latestVersion: currentVersion, hasUpdate: false, repoUrl, notes: '' };
+    let releaseVersion = '';
+    let releaseUrl = repoUrl;
+    let releaseNotes = '';
+    let publishedAt = null;
+    let sawNetworkSuccess = false;
+    let sawNotFound = false;
+
+    try {
+      const resp = await fetchImpl(apiUrl, {
+        signal: ac.signal,
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'Cache-Control': 'no-cache',
+          'User-Agent': `pass-on/${currentVersion}`,
+        },
+      });
+      if (resp.status === 404) {
+        sawNotFound = true;
+      } else if (resp.ok) {
+        sawNetworkSuccess = true;
+        const data = await resp.json();
+        const rawTag = String(data?.tag_name || '').trim();
+        const tagMatch = rawTag.match(SEMVER_RE);
+        if (tagMatch) {
+          releaseVersion = tagMatch[1];
+          releaseUrl = data.html_url || repoUrl;
+          releaseNotes = typeof data.body === 'string' ? data.body.slice(0, 1200) : '';
+          publishedAt = data.published_at || null;
+        }
+      }
+    } catch {
+      // Fall through to raw main manifest check
     }
-    if (!resp.ok) {
-      return { status: 'offline', currentVersion, latestVersion: currentVersion, hasUpdate: false, repoUrl, notes: '' };
+
+    let rawVersion = '';
+    try {
+      const rawResp = await fetchImpl(rawManifestUrl, {
+        signal: ac.signal,
+        headers: {
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache',
+          'User-Agent': `pass-on/${currentVersion}`,
+        },
+      });
+      if (rawResp && rawResp.ok) {
+        const rawData = await rawResp.json();
+        const match = typeof rawData?.version === 'string' && rawData.version.trim().match(SEMVER_RE);
+        if (match) {
+          rawVersion = match[1];
+          sawNetworkSuccess = true;
+        }
+      }
+    } catch {
+      // Ignore secondary fallback failure
     }
-    const data = await resp.json();
-    const latestVersion = String(data.tag_name || '').replace(/^v/i, '') || currentVersion;
+
+    let latestVersion = releaseVersion;
+    let finalUrl = releaseUrl;
+    let finalNotes = releaseNotes;
+    if (rawVersion && (!latestVersion || compareSemver(rawVersion, latestVersion) > 0)) {
+      latestVersion = rawVersion;
+      if (!releaseVersion || compareSemver(rawVersion, releaseVersion) > 0) {
+        finalUrl = repoUrl;
+        finalNotes = releaseNotes || `GitHub main 分支已更新至 v${rawVersion}，可执行下方命令立即同步。`;
+      }
+    }
+
+    if (!latestVersion) {
+      return {
+        status: sawNotFound ? 'no_release' : 'offline',
+        currentVersion,
+        latestVersion: currentVersion,
+        hasUpdate: false,
+        repoUrl,
+        notes: '',
+      };
+    }
+
     const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
     return {
       status: hasUpdate ? 'update_available' : 'up_to_date',
       currentVersion,
       latestVersion,
       hasUpdate,
-      repoUrl: data.html_url || repoUrl,
-      notes: typeof data.body === 'string' ? data.body.slice(0, 1200) : '',
-      publishedAt: data.published_at || null,
+      repoUrl: finalUrl,
+      notes: finalNotes,
+      publishedAt,
     };
   } catch {
     return { status: 'offline', currentVersion, latestVersion: currentVersion, hasUpdate: false, repoUrl, notes: '' };
@@ -860,10 +944,11 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
           const info = await Promise.resolve(checker());
           return jsonRpcResult(id, toolSuccess(info, JSON.stringify(info)));
         } catch {
+          const curVer = readInstalledVersion();
           const fallback = {
             status: 'offline',
-            currentVersion: SERVER_INFO.version,
-            latestVersion: SERVER_INFO.version,
+            currentVersion: curVer,
+            latestVersion: curVer,
             hasUpdate: false,
             repoUrl: 'https://github.com/sptang2027/pass-on',
             notes: '',

@@ -1,6 +1,6 @@
 {
   "name": "pass-on-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-dependency local working memory & hot session handoff MCP server + visual Relay Chain board for Antigravity, Codex, Claude Code, and Cursor.",
   "type": "module",
   "license": "MIT",
