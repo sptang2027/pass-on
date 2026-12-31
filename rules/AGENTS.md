@@ -15,9 +15,9 @@
    - 在 Antigravity 中，若 `handoff_relay` 返回尚未由服务端自动建窗，且你当前终端存在 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，立即调用本地 `ConversationService/CreateConversation` 在同一项目拉起与交接单同名的全新窗口并把 `briefMarkdown` 作为首条消息传入，完成后附上新窗口链接；新窗口的 `model` 参数默认继承前一个窗口的模型与思考强度（从 `handoff_relay` 返回的 `relay.model` 或当前对话最新 `PLANNER_RESPONSE.model` 读取，如 `gemini-4-neon-high`），确保主窗口无缝延续。该继承规则仅作用于接续后的主窗口本身，新窗口后续派发子 Agent 时仍须按用户既有规则、依据子任务实际难度独立选配模型与思考强度，不无脑沿用主窗口高挡位。
 3. **冷启动扫描本机历史交接（`handoff_scan_history`）**：
    - 当用户刚装上插件、想把之前已经聊过或交接过的近期窗口收录进 Pass On 看板时，调用 `handoff_scan_history` 纯本地零 Token 扫描归档。
-3. **任务完成及时收口**：
+4. **任务完成及时收口**：
    - 当一个接力任务全部收尾完成时，调用 `handoff_update_status` 将该链标记为 `completed`，保持新对话目录干净。
-4. **跨项目经验严格脱敏**：
+5. **跨项目经验严格脱敏**：
    - 只有真正可跨项目复用的通用避坑经验或偏好，才通过 `lesson_save` 记为 `scope: "global"`；项目私有代码细节和临时进度始终按项目严格隔离。
-5. **可视化接力链面板**：
+6. **可视化接力链面板**：
    - 当用户想查看任务接力链、已规避死路、累计节省 Token、编辑/清理交接单或切换复古外观主题时，调用 `open_pass_on_board`（支持 `{}` 空参启动）。

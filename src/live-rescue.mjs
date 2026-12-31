@@ -7,6 +7,14 @@ import { readLatestConversationTail } from './history-scanner.mjs';
 import { normalizeProject } from './store.mjs';
 
 const CHUNK_BYTES = 32 * 1024;
+const HEAD_META_BYTES = 16 * 1024;
+const SCAN_CHUNK_BYTES = 64 * 1024;
+const MAX_BACKWARD_TAIL_BYTES = 512 * 1024;
+const MAX_SCAN_BYTES = 8 * 1024 * 1024;
+const MAX_CARRY_BYTES = 512 * 1024;
+const MAX_COMPACTION_CACHE_ENTRIES = 64;
+const COMPACTED_NEEDLE = Buffer.from('compacted');
+const compactionCountCache = new Map();
 const WORKSPACE_PATTERNS = [
   /\[agy-fast startup snapshot\]\s*Workspace:\s*([^\r\n]+)/i,
   /Active Workspaces:\s*\r?\n\s*-\s*([^\r\n]+)/i,
@@ -141,75 +149,358 @@ function collectRecentCodexFiles(codexSessionsDir, maxFiles = 20, cutoffMs = 0) 
   return files.slice(0, maxFiles);
 }
 
-function parseCodexSessionSummary(filePath) {
-  let bounded;
+function readCodexHeadMeta(filePath) {
+  let fd = null;
   try {
-    bounded = readBoundedHeadAndTail(filePath, CHUNK_BYTES);
+    const stat = fs.statSync(filePath);
+    if (stat.size <= 0) return null;
+    fd = fs.openSync(filePath, 'r');
+    const readSize = Math.min(HEAD_META_BYTES, stat.size);
+    const buf = Buffer.allocUnsafe(readSize);
+    const read = fs.readSync(fd, buf, 0, readSize, 0);
+    let headText = buf.subarray(0, read).toString('utf8');
+    if (stat.size > readSize) {
+      const lastNl = headText.lastIndexOf('\n');
+      if (lastNl >= 0) headText = headText.slice(0, lastNl);
+    }
+    const headLines = parseLines(headText);
+    const metaLine = headLines.find((l) => l.type === 'session_meta') || headLines[0];
+    const cwd = typeof metaLine?.payload?.cwd === 'string' ? metaLine.payload.cwd.trim() : '';
+    const sessionId = String(metaLine?.payload?.session_id || metaLine?.payload?.id || path.basename(filePath, '.jsonl'));
+    return { filePath, sessionId, cwd, stat };
   } catch {
     return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
-  const headLines = parseLines(bounded.headText);
-  const tailLines = parseLines(bounded.tailText);
-  const metaLine = headLines.find((l) => l.type === 'session_meta') || headLines[0];
-  const cwd = typeof metaLine?.payload?.cwd === 'string' ? metaLine.payload.cwd.trim() : '';
-  const sessionId = String(metaLine?.payload?.session_id || metaLine?.payload?.id || path.basename(filePath, '.jsonl'));
+}
 
+function resolveCompactionCachePath() {
+  const baseDir = process.env.PASS_ON_HOME || path.join(os.homedir(), '.local', 'share', 'pass-on');
+  return path.join(baseDir, '.codex-compaction-cache.json');
+}
+
+function loadCompactionDiskCache(cachePath) {
+  try {
+    if (!fs.existsSync(cachePath)) return {};
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function saveCompactionDiskCache(cachePath, cacheObj) {
+  try {
+    const entries = Object.entries(cacheObj);
+    const trimmed =
+      entries.length > MAX_COMPACTION_CACHE_ENTRIES
+        ? Object.fromEntries(entries.slice(entries.length - MAX_COMPACTION_CACHE_ENTRIES))
+        : cacheObj;
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}`;
+    try {
+      fs.writeFileSync(tmpPath, JSON.stringify(trimmed), 'utf8');
+      fs.renameSync(tmpPath, cachePath);
+    } catch {
+      try {
+        if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  } catch {
+    // Fail silently if cache directory is unwritable
+  }
+}
+
+function countCompactionsInBuffer(slice) {
+  if (!slice || slice.length === 0 || slice.indexOf(COMPACTED_NEEDLE) < 0) return 0;
+  let found = 0;
+  const text = slice.toString('utf8');
+  for (const line of text.split('\n')) {
+    if (!line.includes('compacted')) continue;
+    try {
+      const entry = JSON.parse(line);
+      if (entry?.payload?.type === 'context_compacted' || entry?.type === 'compacted') {
+        found += 1;
+      }
+    } catch {
+      // Skip malformed line
+    }
+  }
+  return found;
+}
+
+function countCodexCompactionsCached(filePath, stat) {
+  const cachePath = resolveCompactionCachePath();
+  const diskCache = loadCompactionDiskCache(cachePath);
+  const inode = Number.isFinite(stat.ino) && stat.ino > 0 ? stat.ino : undefined;
+  const rawCached = diskCache[filePath] || compactionCountCache.get(`${cachePath}::${filePath}`);
+  const cached =
+    rawCached && typeof rawCached === 'object'
+      ? {
+          size: Number(rawCached.size || 0),
+          mtimeMs: Number(rawCached.mtimeMs || 0),
+          offset: Number(rawCached.offset || 0),
+          count: Number(rawCached.count ?? rawCached.compactionCount ?? 0),
+          inode: rawCached.inode,
+          done: rawCached.done !== false,
+        }
+      : null;
+
+  const inodeMatches = !cached || cached.inode === undefined || inode === undefined || cached.inode === inode;
+  if (cached && inodeMatches && cached.done && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+    return cached.count;
+  }
+
+  let offset = 0;
+  let count = 0;
+  if (
+    cached &&
+    inodeMatches &&
+    stat.size >= cached.size &&
+    cached.offset > 0 &&
+    cached.offset <= stat.size &&
+    (!cached.done || stat.size > cached.size)
+  ) {
+    offset = cached.offset;
+    count = cached.count;
+  }
+
+  let bytesScanned = 0;
+  let reachedEof = true;
+  let nextResumeOffset = offset;
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const remaining = Math.max(0, stat.size - offset);
+    if (remaining > 0) {
+      const buf = Buffer.allocUnsafe(Math.min(SCAN_CHUNK_BYTES, Math.max(1, remaining)));
+      let carry = Buffer.alloc(0);
+      let skippingLongLine = false;
+      while (offset < stat.size) {
+        if (bytesScanned >= MAX_SCAN_BYTES) {
+          reachedEof = false;
+          break;
+        }
+        const toRead = Math.min(buf.length, stat.size - offset, MAX_SCAN_BYTES - bytesScanned);
+        const read = fs.readSync(fd, buf, 0, toRead, offset);
+        if (read <= 0) break;
+        offset += read;
+        bytesScanned += read;
+
+        let chunk = buf.subarray(0, read);
+        if (skippingLongLine) {
+          const nlIdx = chunk.indexOf(0x0a);
+          if (nlIdx < 0) {
+            nextResumeOffset = offset;
+            continue;
+          }
+          skippingLongLine = false;
+          chunk = chunk.subarray(nlIdx + 1);
+          carry = Buffer.alloc(0);
+          nextResumeOffset = offset - chunk.length;
+        }
+
+        const raw = carry.length > 0 ? Buffer.concat([carry, chunk]) : chunk;
+        const lastNl = raw.lastIndexOf(0x0a);
+        if (lastNl >= 0) {
+          const completeSlice = raw.subarray(0, lastNl);
+          count += countCompactionsInBuffer(completeSlice);
+          const trailing = raw.subarray(lastNl + 1);
+          if (trailing.length > MAX_CARRY_BYTES) {
+            carry = Buffer.alloc(0);
+            skippingLongLine = true;
+            nextResumeOffset = offset;
+          } else {
+            carry = Buffer.from(trailing);
+            nextResumeOffset = offset - carry.length;
+          }
+        } else if (raw.length > MAX_CARRY_BYTES) {
+          carry = Buffer.alloc(0);
+          skippingLongLine = true;
+          nextResumeOffset = offset;
+        } else {
+          carry = Buffer.from(raw);
+        }
+      }
+
+      if (reachedEof && !skippingLongLine && carry.length > 0) {
+        const trailingText = carry.toString('utf8').trim();
+        let parsedTrailing = false;
+        if (trailingText) {
+          try {
+            const entry = JSON.parse(trailingText);
+            parsedTrailing = true;
+            if (entry?.payload?.type === 'context_compacted' || entry?.type === 'compacted') {
+              count += 1;
+            }
+          } catch {
+            // Skip partial trailing line; keep nextResumeOffset before it so growth re-reads cleanly
+          }
+        }
+        if (parsedTrailing) {
+          nextResumeOffset = stat.size;
+        }
+      }
+    } else {
+      nextResumeOffset = stat.size;
+    }
+  } catch {
+    return 0;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+
+  const record = {
+    size: reachedEof ? stat.size : nextResumeOffset,
+    mtimeMs: stat.mtimeMs,
+    offset: nextResumeOffset,
+    count,
+    ...(inode !== undefined ? { inode } : {}),
+    done: reachedEof,
+  };
+
+  const memKey = `${cachePath}::${filePath}`;
+  if (compactionCountCache.size >= MAX_COMPACTION_CACHE_ENTRIES) {
+    const oldestKey = compactionCountCache.keys().next().value;
+    if (oldestKey !== undefined) compactionCountCache.delete(oldestKey);
+  }
+  compactionCountCache.delete(memKey);
+  compactionCountCache.set(memKey, record);
+
+  delete diskCache[filePath];
+  diskCache[filePath] = record;
+  saveCompactionDiskCache(cachePath, diskCache);
+
+  return count;
+}
+
+function scanCodexBackwardTail(filePath, stat) {
   let latestUserMsg = '';
   let latestAssistantMsg = '';
   let usedTokens = 0;
   let maxTokens = 200_000;
-  let compactionCount = 0;
+  let latestTimestamp = '';
+  let fd = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    let endOffset = stat.size;
+    let totalRead = 0;
+    let carry = Buffer.alloc(0);
+    while (endOffset > 0 && totalRead < MAX_BACKWARD_TAIL_BYTES) {
+      const readSize = Math.min(CHUNK_BYTES, endOffset);
+      const startOffset = endOffset - readSize;
+      const buf = Buffer.allocUnsafe(readSize);
+      const read = fs.readSync(fd, buf, 0, readSize, startOffset);
+      if (read <= 0) break;
+      endOffset = startOffset;
+      totalRead += read;
 
-  for (let i = tailLines.length - 1; i >= 0; i--) {
-    const entry = tailLines[i];
-    const payload = entry?.payload;
-    if (payload?.type === 'context_compacted' || entry?.type === 'compacted') {
-      compactionCount += 1;
+      const raw = carry.length > 0 ? Buffer.concat([buf.subarray(0, read), carry]) : buf.subarray(0, read);
+      let chunkBuf;
+      if (startOffset > 0) {
+        const firstNl = raw.indexOf(0x0a);
+        if (firstNl >= 0) {
+          carry = Buffer.from(raw.subarray(0, firstNl));
+          chunkBuf = raw.subarray(firstNl + 1);
+        } else {
+          carry = Buffer.from(raw);
+          continue;
+        }
+      } else {
+        carry = Buffer.alloc(0);
+        chunkBuf = raw;
+      }
+
+      const lines = parseLines(chunkBuf.toString('utf8'));
+      if (!latestTimestamp && lines.length > 0 && typeof lines[lines.length - 1]?.timestamp === 'string') {
+        latestTimestamp = lines[lines.length - 1].timestamp;
+      }
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const entry = lines[i];
+        const payload = entry?.payload;
+        if (!latestAssistantMsg && payload?.type === 'task_complete' && typeof payload.last_agent_message === 'string') {
+          latestAssistantMsg = payload.last_agent_message.trim();
+        }
+        if (!latestAssistantMsg && entry?.type === 'response_item' && payload?.role === 'assistant') {
+          const textBlock = Array.isArray(payload.content)
+            ? payload.content.find((c) => typeof c?.text === 'string' && c.text.trim())
+            : null;
+          if (textBlock) latestAssistantMsg = textBlock.text.trim();
+        }
+        if (!latestUserMsg && payload?.type === 'user_message' && typeof payload.message === 'string') {
+          latestUserMsg = payload.message.trim();
+        }
+        if (!latestUserMsg && entry?.type === 'response_item' && payload?.role === 'user') {
+          const textBlock = Array.isArray(payload.content)
+            ? payload.content.find((c) => typeof c?.text === 'string' && c.text.trim())
+            : null;
+          if (textBlock) latestUserMsg = textBlock.text.trim();
+        }
+        if (!usedTokens && payload?.type === 'token_count' && payload?.info) {
+          const last = payload.info.last_token_usage || payload.info.total_token_usage;
+          const inp = Number(last?.input_tokens || 0);
+          if (Number.isFinite(inp) && inp > 0) usedTokens = inp;
+          const win = Number(payload.info.model_context_window || 0);
+          if (Number.isFinite(win) && win > 0) maxTokens = win;
+        }
+      }
+      if (usedTokens && latestUserMsg && latestAssistantMsg) break;
     }
-    if (!latestAssistantMsg && payload?.type === 'task_complete' && typeof payload.last_agent_message === 'string') {
-      latestAssistantMsg = payload.last_agent_message.trim();
-    }
-    if (!latestAssistantMsg && entry?.type === 'response_item' && payload?.role === 'assistant') {
-      const textBlock = Array.isArray(payload.content)
-        ? payload.content.find((c) => typeof c?.text === 'string' && c.text.trim())
-        : null;
-      if (textBlock) latestAssistantMsg = textBlock.text.trim();
-    }
-    if (!latestUserMsg && payload?.type === 'user_message' && typeof payload.message === 'string') {
-      latestUserMsg = payload.message.trim();
-    }
-    if (!latestUserMsg && entry?.type === 'response_item' && payload?.role === 'user') {
-      const textBlock = Array.isArray(payload.content)
-        ? payload.content.find((c) => typeof c?.text === 'string' && c.text.trim())
-        : null;
-      if (textBlock) latestUserMsg = textBlock.text.trim();
-    }
-    if (!usedTokens && payload?.type === 'token_count' && payload?.info) {
-      const last = payload.info.last_token_usage || payload.info.total_token_usage;
-      const inp = Number(last?.input_tokens || 0);
-      if (Number.isFinite(inp) && inp > 0) usedTokens = inp;
-      const win = Number(payload.info.model_context_window || 0);
-      if (Number.isFinite(win) && win > 0) maxTokens = win;
+  } catch {
+    // Ignore read error
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore close errors
+      }
     }
   }
+  return { latestUserMsg, latestAssistantMsg, usedTokens, maxTokens, latestTimestamp };
+}
 
-  const updatedAt =
-    (typeof tailLines[tailLines.length - 1]?.timestamp === 'string' && tailLines[tailLines.length - 1].timestamp) ||
-    bounded.stat.mtime.toISOString();
-  const usagePct = usedTokens > 0 && maxTokens > 0 ? Math.min(100, Math.max(1, Math.round((usedTokens * 100) / maxTokens))) : null;
+function parseCodexSessionSummary(filePath, { includeCompactions = true, headMeta = null } = {}) {
+  const meta = headMeta || readCodexHeadMeta(filePath);
+  if (!meta) return null;
+
+  const tail = scanCodexBackwardTail(filePath, meta.stat);
+  const compactionCount = includeCompactions ? countCodexCompactionsCached(filePath, meta.stat) : 0;
+
+  const updatedAt = tail.latestTimestamp || meta.stat.mtime.toISOString();
+  const usagePct =
+    tail.usedTokens > 0 && tail.maxTokens > 0
+      ? Math.min(100, Math.max(1, Math.round((tail.usedTokens * 100) / tail.maxTokens)))
+      : null;
 
   return {
     sourceTool: 'codex',
-    sessionId,
-    cwd,
-    latestUserMsg,
-    latestAssistantMsg,
-    usedTokens: usedTokens || null,
-    maxTokens,
+    sessionId: meta.sessionId,
+    cwd: meta.cwd,
+    latestUserMsg: tail.latestUserMsg,
+    latestAssistantMsg: tail.latestAssistantMsg,
+    usedTokens: tail.usedTokens || null,
+    maxTokens: tail.maxTokens,
     usagePct,
     compactionCount,
-    fileBytes: bounded.stat.size,
-    mtimeMs: bounded.stat.mtimeMs,
+    fileBytes: meta.stat.size,
+    mtimeMs: meta.stat.mtimeMs,
     updatedAt,
   };
 }
@@ -281,12 +572,14 @@ export function findLiveRescueSession({
     }
   }
 
-  // 2. Check recent Codex session rollouts
+  // 2. Check recent Codex session rollouts (filter by lightweight head metadata first)
   const codexFiles = collectRecentCodexFiles(codexSessionsDir, 20, cutoffMs);
   for (const cf of codexFiles) {
-    const parsed = parseCodexSessionSummary(cf.filePath);
-    if (!parsed || !parsed.cwd || parsed.sessionId === excludeId) continue;
-    if (!projectsMatch(project, parsed.cwd)) continue;
+    const meta = readCodexHeadMeta(cf.filePath);
+    if (!meta || !meta.cwd || meta.sessionId === excludeId) continue;
+    if (!projectsMatch(project, meta.cwd)) continue;
+    const parsed = parseCodexSessionSummary(cf.filePath, { includeCompactions: false, headMeta: meta });
+    if (!parsed) continue;
     matches.push({
       sourceTool: 'codex',
       sessionId: parsed.sessionId,
@@ -332,23 +625,28 @@ export function readCodexSessionHeaviness({
     return { status: 'unavailable', sourceTool: 'codex', heavy: false, compactionCount: 0, usagePct: null };
   }
 
-  let matched = null;
+  let matchedMeta = null;
+  let looseMeta = null;
   for (const cf of files) {
-    if (sessionId && cf.filePath.includes(sessionId)) {
-      matched = parseCodexSessionSummary(cf.filePath);
-      break;
+    const meta = readCodexHeadMeta(cf.filePath);
+    if (!meta) continue;
+    if (sessionId) {
+      if (meta.sessionId === sessionId) {
+        matchedMeta = meta;
+        break;
+      }
+      if (!looseMeta && cf.filePath.includes(sessionId)) {
+        looseMeta = meta;
+      }
+      continue;
     }
-    const parsed = parseCodexSessionSummary(cf.filePath);
-    if (!parsed) continue;
-    if (sessionId && parsed.sessionId === sessionId) {
-      matched = parsed;
-      break;
-    }
-    if (!sessionId && cwd && projectsMatch(cwd, parsed.cwd)) {
-      matched = parsed;
+    if (cwd && projectsMatch(cwd, meta.cwd)) {
+      matchedMeta = meta;
       break;
     }
   }
+  const targetMeta = matchedMeta || looseMeta;
+  const matched = targetMeta ? parseCodexSessionSummary(targetMeta.filePath, { includeCompactions: true, headMeta: targetMeta }) : null;
 
   if (!matched) {
     return { status: 'empty', sourceTool: 'codex', heavy: false, compactionCount: 0, usagePct: null };

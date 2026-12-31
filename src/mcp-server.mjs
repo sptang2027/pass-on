@@ -785,6 +785,29 @@ async function maybeAutoScanOnEmpty(store, options = {}) {
   }
 }
 
+function isCodexSession(sessionState, envObj = process.env) {
+  const clientName = String(sessionState?.clientInfo?.name || '');
+  if (/antigravity/i.test(clientName)) return false;
+  if (/codex/i.test(clientName)) return true;
+  return Boolean(
+    envObj?.CODEX_THREAD_ID ||
+    envObj?.CODEX_SANDBOX ||
+    envObj?.CODEX_CI ||
+    envObj?.CODEX_MANAGED_BY_NPM
+  );
+}
+
+function getVisibleTools(options = {}) {
+  const sessionState = options.sessionState;
+  if (sessionState && sessionState.initialized && !sessionState.supportsEmbeddedUi) {
+    return TOOL_DEFINITIONS.filter((tool) => {
+      const visibility = tool?._meta?.ui?.visibility;
+      return !(Array.isArray(visibility) && visibility.includes('app'));
+    });
+  }
+  return TOOL_DEFINITIONS;
+}
+
 export async function handleJsonRpcMessageAsync(store, message, options = {}) {
   if (!message || typeof message !== 'object' || Array.isArray(message) || message.jsonrpc !== '2.0') {
     const id = message && typeof message === 'object' && Object.prototype.hasOwnProperty.call(message, 'id') ? message.id : null;
@@ -795,6 +818,7 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
   const { id, method, params } = message;
 
   if (method === 'initialize' && options.sessionState && typeof options.sessionState === 'object') {
+    options.sessionState.initialized = true;
     options.sessionState.clientInfo = params?.clientInfo || null;
     options.sessionState.supportsEmbeddedUi = detectEmbeddedUiSupport(params);
   }
@@ -819,7 +843,7 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
       return jsonRpcResult(id, {});
 
     case 'tools/list':
-      return jsonRpcResult(id, { tools: TOOL_DEFINITIONS });
+      return jsonRpcResult(id, { tools: getVisibleTools(options) });
 
     case 'resources/list':
       return jsonRpcResult(id, { resources: RESOURCE_DEFINITIONS });
@@ -877,9 +901,11 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
           const effectiveModel =
             (typeof toolArgs.model === 'string' && toolArgs.model.trim()) || inheritedModel || undefined;
 
+          const codexCaller = isCodexSession(options.sessionState, envObj);
           let handoff = store.saveHandoff(
             enrichHandoffInput({
               ...toolArgs,
+              ...(!toolArgs.sourceTool && codexCaller ? { sourceTool: 'codex' } : {}),
               ...(resolvedSourceConvId && !toolArgs.sourceConversationId
                 ? { sourceConversationId: resolvedSourceConvId }
                 : {}),
@@ -909,7 +935,9 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
             : '（新窗口请默认传入与当前窗口一致的模型与思考强度；后续派发子 Agent 仍按任务难度独立选型）';
           const summaryText = relayResult.spawned
             ? `热交接成功！已自动打开新窗口（${relayResult.targetConversationId || handoff.title}）并传入第 ${handoff.stepIndex} 棒交接单${modelHint}（预计节省 ${handoff.estimatedTokensSaved} Token）。`
-            : `已保存第 ${handoff.stepIndex} 棒交接单（ID: ${handoff.id}，预计节省 ${handoff.estimatedTokensSaved} Token）。若当前处于 Antigravity 且终端具备 ANTIGRAVITY_LS_ADDRESS，请立即调用 ConversationService/CreateConversation 在当前项目自动拉起同名新窗口${modelHint}并将下方简报作为首条消息传入；若在 Codex / Claude Code 中，请在新窗口发送「接手交接单 ${handoff.id}」或粘贴下方简报：\n\n${handoff.briefMarkdown}`;
+            : codexCaller
+              ? `已保存第 ${handoff.stepIndex} 棒交接单（ID: ${handoff.id}，预计节省 ${handoff.estimatedTokensSaved} Token）。请在新的 Codex 会话中直接发送「接手交接单 ${handoff.id}」（新窗口启动时 SessionStart 也会自动提示活跃接力），或直接粘贴下方简报：\n\n${handoff.briefMarkdown}`
+              : `已保存第 ${handoff.stepIndex} 棒交接单（ID: ${handoff.id}，预计节省 ${handoff.estimatedTokensSaved} Token）。若当前处于 Antigravity 且终端具备 ANTIGRAVITY_LS_ADDRESS，请立即调用 ConversationService/CreateConversation 在当前项目自动拉起同名新窗口${modelHint}并将下方简报作为首条消息传入；若在 Codex / Claude Code 中，请在新窗口发送「接手交接单 ${handoff.id}」或粘贴下方简报：\n\n${handoff.briefMarkdown}`;
           return jsonRpcResult(id, toolSuccess(payload, summaryText));
         } catch (err) {
           return jsonRpcResult(id, toolFailure(err instanceof Error ? err.message : String(err)));
@@ -1048,12 +1076,17 @@ export async function handleJsonRpcMessageAsync(store, message, options = {}) {
           });
           const safePayload = {
             openedInBrowser: boardInfo.openedInBrowser,
+            reusedTab: Boolean(boardInfo.reusedTab),
             boardOrigin: boardInfo.safeOrigin,
             stats: snapshot.stats,
           };
-          const summaryText = boardInfo.openedInBrowser
-            ? `已在本地浏览器打开 Pass On 面板（共 ${snapshot.stats.totalChains} 条接力链）。`
-            : `Pass On 本地服务已就绪，但未能自动打开浏览器，可运行 \`node src/cli.mjs --board\` 查看。`;
+          const summaryText = boardInfo.reusedTab
+            ? `已在现有浏览器标签页复用 Pass On 面板（无需新开标签，共 ${snapshot.stats.totalChains} 条接力链）。`
+            : boardInfo.openedInBrowser
+              ? `已在本地浏览器打开 Pass On 面板（共 ${snapshot.stats.totalChains} 条接力链）。`
+              : boardInfo.safeOrigin
+                ? `Pass On 本地服务已运行于 ${boardInfo.safeOrigin}（共 ${snapshot.stats.totalChains} 条接力链），但未能自动唤起浏览器；请直接切换回已打开的标签页，无需重复启动第二个服务。`
+                : `Pass On 本地服务已就绪，但未能自动打开浏览器，可运行 \`node src/cli.mjs --board\` 查看。`;
           return jsonRpcResult(id, toolSuccess(safePayload, summaryText));
         } catch (err) {
           return jsonRpcResult(id, toolFailure(err instanceof Error ? err.message : String(err)));
@@ -1092,6 +1125,7 @@ export function startStdioMcpServer({
   env,
 }) {
   const sessionState = {
+    initialized: false,
     clientInfo: null,
     supportsEmbeddedUi: false,
   };
@@ -1102,6 +1136,7 @@ export function startStdioMcpServer({
     ...(brainDir ? { brainDir } : {}),
     ...(conversationsDir ? { conversationsDir } : {}),
     enableAutoScan,
+    sessionState,
   };
   const localBoard = enableLocalBoard
     ? createLocalBoardServer({
@@ -1115,7 +1150,6 @@ export function startStdioMcpServer({
     : null;
   const options = {
     ...baseRpcOptions,
-    sessionState,
     ...(localBoard ? { localBoard } : {}),
   };
 

@@ -84,8 +84,19 @@ function resolveConversationId(payload, codexMode = false) {
   );
 }
 
+function getExplicitCodexSessionId(payload) {
+  return (
+    (typeof payload?.session_id === 'string' && payload.session_id.trim()) ||
+    (typeof payload?.sessionId === 'string' && payload.sessionId.trim()) ||
+    ''
+  );
+}
+
 function checkReminderConfirmation(payload, text, codexMode = false) {
   if (!CONFIRM_AFTER_REMINDER_RE.test(text)) return false;
+  if (codexMode && !getExplicitCodexSessionId(payload)) {
+    return false;
+  }
   const conversationId = resolveConversationId(payload, codexMode);
   if (!conversationId) return false;
   try {
@@ -135,6 +146,7 @@ function checkHeavyConversation(payload, codexMode = false) {
         compactionCount: heaviness.compactionCount,
         usagePct: heaviness.usagePct,
         codexMode,
+        codexCanAutoConfirm: !codexMode || Boolean(getExplicitCodexSessionId(payload)),
       });
     } finally {
       store.close();

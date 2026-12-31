@@ -12,6 +12,7 @@ const MARKETPLACE_NAME = 'pass-on';
 const PLUGIN_NAME = 'pass-on';
 const PLUGIN_SPEC = `${PLUGIN_NAME}@${MARKETPLACE_NAME}`;
 const HOOK_STATUS_TAG = 'Pass On working memory pre-check';
+const SESSION_START_STATUS_TAG = 'Pass On session start';
 
 const args = process.argv.slice(2);
 const uninstallMode = args.includes('--uninstall');
@@ -42,20 +43,74 @@ function validateAssets() {
   return JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.codex-plugin', 'plugin.json'), 'utf8'));
 }
 
-function resolveInstalledHookScriptPath() {
-  const cacheBase = path.join(CODEX_HOME, 'plugins', 'cache', MARKETPLACE_NAME, PLUGIN_NAME);
+export function compareSemver(a, b) {
+  const parse = (v) => {
+    const clean = String(v || '').trim().replace(/^v/i, '');
+    const match = clean.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/);
+    if (!match) return null;
+    return {
+      major: Number(match[1]),
+      minor: Number(match[2]),
+      patch: Number(match[3]),
+      pre: match[4] ? match[4].split('.') : null,
+    };
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  if (!pa && !pb) return String(a || '').localeCompare(String(b || ''));
+  if (!pa) return -1;
+  if (!pb) return 1;
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+  if (!pa.pre && !pb.pre) return 0;
+  if (!pa.pre) return 1;
+  if (!pb.pre) return -1;
+  const len = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < len; i += 1) {
+    if (i >= pa.pre.length) return -1;
+    if (i >= pb.pre.length) return 1;
+    const ai = pa.pre[i];
+    const bi = pb.pre[i];
+    const aNum = /^\d+$/.test(ai);
+    const bNum = /^\d+$/.test(bi);
+    if (aNum && bNum) {
+      const diff = Number(ai) - Number(bi);
+      if (diff !== 0) return diff;
+    } else if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    } else if (ai !== bi) {
+      return ai < bi ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+export function resolveInstalledHookScriptPath(preferredVersion = '', codexHome = CODEX_HOME) {
+  const cacheBase = path.join(codexHome, 'plugins', 'cache', MARKETPLACE_NAME, PLUGIN_NAME);
   if (fs.existsSync(cacheBase)) {
-    const versions = fs
+    const entries = fs
       .readdirSync(cacheBase, { withFileTypes: true })
       .filter((d) => d.isDirectory())
-      .map((d) => path.join(cacheBase, d.name, 'hooks', 'pre-invocation.mjs'))
-      .filter((p) => fs.existsSync(p));
-    if (versions.length > 0) return versions[versions.length - 1];
+      .map((d) => ({
+        version: d.name,
+        hookPath: path.join(cacheBase, d.name, 'hooks', 'pre-invocation.mjs'),
+        sessionStartPath: path.join(cacheBase, d.name, 'hooks', 'session-start.mjs'),
+      }))
+      .filter((e) => fs.existsSync(e.hookPath) && fs.existsSync(e.sessionStartPath));
+    if (entries.length > 0) {
+      if (preferredVersion) {
+        const exact = entries.find((e) => e.version === preferredVersion);
+        if (exact) return exact.hookPath;
+      }
+      entries.sort((a, b) => compareSemver(a.version, b.version));
+      return entries[entries.length - 1].hookPath;
+    }
   }
   return path.join(REPO_ROOT, 'hooks', 'pre-invocation.mjs');
 }
 
-function stripOwnHooks(entries) {
+function stripOwnHooks(entries, statusTag) {
   let removedCount = 0;
   const preserved = [];
   for (const entry of entries) {
@@ -64,7 +119,7 @@ function stripOwnHooks(entries) {
       continue;
     }
     const kept = entry.hooks.filter((h) => {
-      if (h && typeof h === 'object' && h.statusMessage === HOOK_STATUS_TAG) {
+      if (h && typeof h === 'object' && h.statusMessage === statusTag) {
         removedCount += 1;
         return false;
       }
@@ -94,12 +149,18 @@ function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmpPath, filePath);
 }
 
-export function mergeCodexHook(hooksPath, hookScriptPath, nodeBin = process.execPath) {
+export function mergeCodexHook(
+  hooksPath,
+  hookScriptPath,
+  nodeBin = process.execPath,
+  sessionStartScriptPath = path.join(path.dirname(hookScriptPath), 'session-start.mjs')
+) {
   const data = readHooksJsonSafe(hooksPath);
-  const existing = Array.isArray(data.hooks.UserPromptSubmit) ? data.hooks.UserPromptSubmit : [];
-  const { preserved } = stripOwnHooks(existing);
   const resolvedNode = typeof nodeBin === 'string' && nodeBin.trim() ? nodeBin.trim() : 'node';
-  const entry = {
+
+  const existingPrompt = Array.isArray(data.hooks.UserPromptSubmit) ? data.hooks.UserPromptSubmit : [];
+  const { preserved: preservedPrompt } = stripOwnHooks(existingPrompt, HOOK_STATUS_TAG);
+  const promptEntry = {
     hooks: [
       {
         type: 'command',
@@ -109,26 +170,68 @@ export function mergeCodexHook(hooksPath, hookScriptPath, nodeBin = process.exec
       },
     ],
   };
-  data.hooks.UserPromptSubmit = [...preserved, entry];
+  data.hooks.UserPromptSubmit = [...preservedPrompt, promptEntry];
+
+  const existingStart = Array.isArray(data.hooks.SessionStart) ? data.hooks.SessionStart : [];
+  const { preserved: preservedStart } = stripOwnHooks(existingStart, SESSION_START_STATUS_TAG);
+  const startScript =
+    typeof sessionStartScriptPath === 'string' && sessionStartScriptPath.trim()
+      ? sessionStartScriptPath.trim()
+      : path.join(path.dirname(hookScriptPath), 'session-start.mjs');
+  const startEntry = {
+    hooks: [
+      {
+        type: 'command',
+        command: `${JSON.stringify(resolvedNode)} ${JSON.stringify(startScript)}`,
+        timeout: 5,
+        statusMessage: SESSION_START_STATUS_TAG,
+      },
+    ],
+  };
+  data.hooks.SessionStart = [...preservedStart, startEntry];
+
   writeJsonAtomic(hooksPath, data);
   return {
     hooksPath,
     hookScriptPath,
-    preservedCount: preserved.length,
+    sessionStartScriptPath: startScript,
+    nodeBin: resolvedNode,
+    preservedCount: preservedPrompt.length,
     totalUserPromptSubmitHooks: data.hooks.UserPromptSubmit.length,
+    totalSessionStartHooks: data.hooks.SessionStart.length,
   };
 }
 
 export function removeCodexHook(hooksPath) {
   if (!fs.existsSync(hooksPath)) return { hooksPath, removed: false };
   const data = readHooksJsonSafe(hooksPath);
-  const existing = Array.isArray(data.hooks.UserPromptSubmit) ? data.hooks.UserPromptSubmit : [];
-  const { preserved, removedCount } = stripOwnHooks(existing);
-  if (removedCount > 0) {
-    data.hooks.UserPromptSubmit = preserved;
+  const existingPrompt = Array.isArray(data.hooks.UserPromptSubmit) ? data.hooks.UserPromptSubmit : [];
+  const { preserved: preservedPrompt, removedCount: removedPrompt } = stripOwnHooks(existingPrompt, HOOK_STATUS_TAG);
+  const existingStart = Array.isArray(data.hooks.SessionStart) ? data.hooks.SessionStart : [];
+  const { preserved: preservedStart, removedCount: removedStart } = stripOwnHooks(existingStart, SESSION_START_STATUS_TAG);
+
+  const totalRemoved = removedPrompt + removedStart;
+  if (totalRemoved > 0) {
+    if (preservedPrompt.length > 0) {
+      data.hooks.UserPromptSubmit = preservedPrompt;
+    } else {
+      delete data.hooks.UserPromptSubmit;
+    }
+    if (preservedStart.length > 0) {
+      data.hooks.SessionStart = preservedStart;
+    } else {
+      delete data.hooks.SessionStart;
+    }
     writeJsonAtomic(hooksPath, data);
   }
-  return { hooksPath, removed: removedCount > 0, remainingUserPromptSubmitHooks: preserved.length };
+  return {
+    hooksPath,
+    removed: totalRemoved > 0,
+    removedUserPromptSubmitHooks: removedPrompt,
+    removedSessionStartHooks: removedStart,
+    remainingUserPromptSubmitHooks: preservedPrompt.length,
+    remainingSessionStartHooks: preservedStart.length,
+  };
 }
 
 function runCodexCli(cliArgs) {
@@ -175,7 +278,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
       pluginAddResult = runCodexCli(['plugin', 'add', PLUGIN_SPEC]).trim();
     }
-    const hookInfo = mergeCodexHook(HOOKS_JSON_PATH, resolveInstalledHookScriptPath());
+    const hookScriptPath = resolveInstalledHookScriptPath(manifest.version);
+    const sessionStartScriptPath = path.join(path.dirname(hookScriptPath), 'session-start.mjs');
+    const hookInfo = mergeCodexHook(HOOKS_JSON_PATH, hookScriptPath, process.execPath, sessionStartScriptPath);
+    const trustReminder =
+      'If Codex prompts to trust the plugin or hook files (or after upgrading plugin versions), please confirm/re-trust Pass On in Codex.';
+    const nodeBinNote = `Hooks reference Node binary: ${hookInfo.nodeBin}. After upgrading Node via nvm/fnm/volta, re-run scripts/install-codex-plugin.mjs so hooks stay executable.`;
+    process.stderr.write(`[Pass On] ${trustReminder}\n[Pass On] ${nodeBinNote}\n`);
     process.stdout.write(
       `${JSON.stringify(
         {
@@ -186,6 +295,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           marketplace: marketplaceResult,
           pluginInstall: pluginAddResult,
           hook: hookInfo,
+          trustReminder,
+          nodeBinNote,
         },
         null,
         2

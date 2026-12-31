@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="apollo" data-host-theme="light">
+<html lang="zh-CN" data-theme="apollo">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -1424,12 +1424,21 @@ node scripts/install-codex-plugin.mjs</pre>
           keyFilesTitle: '核心文件职责索引（按需直达 · 点击打开或复制路径）',
           fileOpened: '已在 Antigravity 侧边栏打开原件',
           filePathCopied: '已复制原件路径',
+          fileBadgeOpen: '打开',
+          fileBadgeCopy: '复制路径',
+          scopeGlobal: '跨项目',
+          scopeProject: '项目内',
+          spawnFailedPrefix: '触发失败：',
+          deleteConfirmAgain: '（再点一次确认移除）',
+          recordRemovedRefresh: '该交接记录已被移除，已为你刷新最新列表',
+          sendFailed: '发送失败',
           nextSteps: '下一步动作',
           briefTitle: '精简交接单全文（新窗口实际接收内容）',
           spawnRelay: '开新窗接着干',
           spawning: '同步最新进度中…',
           spawnedOk: '✅ 已自动同步最新一轮进度，并为你拉起全新对话窗口继续当前任务！',
           spawnManual: '📋 已同步最新一轮进度并复制交接单！当前在左侧全局视图无法直接新建对话：直接粘贴到任意新对话首句即可，或在对话右上角「+ → Pass On」侧边打开就能一键自动开新窗。',
+          spawnManualHttp: '📋 已同步最新进度并复制交接单！直接粘贴到新的 Codex 会话首句，或发送「接手交接单」即可无缝续跑。',
           scanDone: '扫描完成：新增 {imported} 条，更新 {updated} 条',
           copyBrief: '复制交接单',
           markDone: '标为已收尾',
@@ -1547,12 +1556,21 @@ node scripts/install-codex-plugin.mjs</pre>
           keyFilesTitle: 'Core File Role Index (On-Demand · Click to Open)',
           fileOpened: 'Opened original file in Antigravity',
           filePathCopied: 'Copied file path',
+          fileBadgeOpen: 'Open',
+          fileBadgeCopy: 'Copy Path',
+          scopeGlobal: 'Global',
+          scopeProject: 'Project',
+          spawnFailedPrefix: 'Failed: ',
+          deleteConfirmAgain: ' (click again to confirm)',
+          recordRemovedRefresh: 'This handoff record was removed; refreshed the list.',
+          sendFailed: 'Failed to send',
           nextSteps: 'Next Steps',
           briefTitle: 'Compact Brief Sent to New Window',
           spawnRelay: 'Open Fresh Window',
           spawning: 'Syncing latest...',
           spawnedOk: '✅ Synced latest turn and opened a fresh Antigravity conversation!',
           spawnManual: '📋 Synced latest turn & copied brief! Global sidebar cannot spawn chats directly — paste into a new chat, or open Pass On in a conversation side pane (+ → Pass On) for 1-click spawn.',
+          spawnManualHttp: '📋 Synced latest progress & copied brief! Paste into a fresh Codex session or send "resume handoff" to continue immediately.',
           scanDone: 'Scan done: {imported} imported, {updated} updated',
           copyBrief: 'Copy Brief',
           markDone: 'Mark Done',
@@ -1588,12 +1606,16 @@ node scripts/install-codex-plugin.mjs</pre>
         tourStep: 0,
         tourCompleted: false,
         hostCapabilities: {},
+        hostContext: { host: 'local', theme: null, isHttpMode: false },
         actionNotice: null,
         confirmDeleteChainId: null,
         version: '0.2.1',
         updateInfo: null,
         lastUpdateCheckAt: 0,
+        lastRefreshAt: 0,
       };
+      const TAB_ID = 'tab_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      let heartbeatTimer = null;
       const PAGE_VERSION = '0.2.1';
       function compareSemverClient(a, b) {
         const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -1633,6 +1655,47 @@ node scripts/install-codex-plugin.mjs</pre>
 
       // Dual transport: MCP Apps postMessage bridge OR standalone HTTP /rpc
       const isEmbedded = window.parent && window.parent !== window;
+      const hostMeta = document.querySelector('meta[name="pass-on-host"]');
+      if (!isEmbedded) {
+        state.hostContext = {
+          host: (hostMeta && hostMeta.getAttribute('content')) || 'local',
+          theme: document.documentElement.getAttribute('data-host-theme') || null,
+          isHttpMode: true,
+        };
+      }
+      function isCodexMode() {
+        return !isEmbedded && state.hostContext && state.hostContext.host === 'codex';
+      }
+      function defaultHostLabel() {
+        if (isCodexMode()) return 'codex';
+        if (!isEmbedded) return 'local';
+        return 'antigravity';
+      }
+      function buildHttpAuthHeaders() {
+        const headers = {
+          'Content-Type': 'application/json',
+          'x-pass-on-requested-with': '1',
+        };
+        const urlToken = new URLSearchParams(window.location.search).get('token');
+        if (urlToken) headers['x-pass-on-token'] = urlToken;
+        return headers;
+      }
+      function sendBoardPresence(kind) {
+        if (isEmbedded) return;
+        const endpoint = kind === 'bye' ? '/api/bye' : '/api/heartbeat';
+        const payload = JSON.stringify({ tabId: TAB_ID, project: state.project || '' });
+        try {
+          fetch(endpoint, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: buildHttpAuthHeaders(),
+            body: payload,
+            keepalive: kind === 'bye',
+          }).catch(() => {});
+        } catch {
+          // ignore network teardown errors
+        }
+      }
       let rpcSeq = 1;
       const pendingRpc = new Map();
 
@@ -1658,6 +1721,10 @@ node scripts/install-codex-plugin.mjs</pre>
       }
 
       function detectInitialHostTheme() {
+        const injected = document.documentElement.getAttribute('data-host-theme');
+        if (injected === 'dark' || injected === 'light') {
+          return;
+        }
         const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
         applyHostTheme(dark ? 'dark' : 'light');
       }
@@ -1677,16 +1744,10 @@ node scripts/install-codex-plugin.mjs</pre>
             window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
           });
         }
-        const headers = {
-          'Content-Type': 'application/json',
-          'x-pass-on-requested-with': '1',
-        };
-        const urlToken = new URLSearchParams(window.location.search).get('token');
-        if (urlToken) headers['x-pass-on-token'] = urlToken;
         return fetch('/rpc', {
           method: 'POST',
           credentials: 'same-origin',
-          headers,
+          headers: buildHttpAuthHeaders(),
           body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
         })
           .then((r) => r.json())
@@ -1953,7 +2014,7 @@ node scripts/install-codex-plugin.mjs</pre>
             '<div class="chain-card">' +
               '<div class="chain-title">' + esc(l.title) + '</div>' +
               '<div class="chain-meta">' +
-                '<span class="pill">' + esc(l.scope === 'global' ? '跨项目' : l.originProject || '项目内') + '</span>' +
+                '<span class="pill">' + esc(l.scope === 'global' ? t('scopeGlobal') : l.originProject || t('scopeProject')) + '</span>' +
                 ((l.tags || []).slice(0, 2).map((tag) => '<span class="pill-dark pill">' + esc(tag) + '</span>').join('')) +
               '</div>' +
             '</div>'
@@ -2091,13 +2152,14 @@ node scripts/install-codex-plugin.mjs</pre>
               const p = typeof f === 'string' ? f : (f.path || '');
               const role = typeof f === 'object' && f.role ? f.role : '';
               const base = p.split('/').pop() || p;
+              const chipBadge = isEmbedded ? t('fileBadgeOpen') : t('fileBadgeCopy');
               return (
                 '<button class="file-chip" type="button" data-open-file="' + esc(p) + '">' +
                   '<div style="min-width:0;">' +
                     '<div class="file-chip-name">📄 ' + esc(base) + (role ? ' <span class="pill" style="margin-left:4px;">' + esc(role) + '</span>' : '') + '</div>' +
                     '<div class="file-chip-path">' + esc(p) + '</div>' +
                   '</div>' +
-                  '<span class="pill pill-dark" style="flex-shrink:0;">打开</span>' +
+                  '<span class="pill pill-dark" style="flex-shrink:0;">' + esc(chipBadge) + '</span>' +
                 '</button>'
               );
             }).join('') +
@@ -2160,7 +2222,7 @@ node scripts/install-codex-plugin.mjs</pre>
                   '<span class="captured-badge">' + esc(capturedLabel) + '</span>' +
                   '<span class="pill">' + esc(selectedLeg.projectLabel) + '</span>' +
                   '<span class="pill pill-dark">' + esc(statusLabel(selectedLeg.status)) + '</span>' +
-                  '<span class="pill">' + esc(selectedLeg.sourceTool || 'antigravity') + '</span>' +
+                  '<span class="pill">' + esc(selectedLeg.sourceTool || defaultHostLabel()) + '</span>' +
                   '<span>~' + esc(formatTokens(selectedLeg.estimatedTokensSaved)) + ' tokens</span>' +
                 '</div>' +
               '</div>' +
@@ -2216,7 +2278,7 @@ node scripts/install-codex-plugin.mjs</pre>
           try {
             const res = await callTool('board_spawn_relay', { handoffId: selectedLeg.id, chainId: selectedChain.chainId });
             if (!res || !res.handoffId || !res.briefMarkdown) {
-              throw new Error('该交接记录已被移除，已为你刷新最新列表');
+              throw new Error(t('recordRemovedRefresh'));
             }
             const freshBrief = res.briefMarkdown;
             let spawned = Boolean(res.spawned);
@@ -2242,12 +2304,12 @@ node scripts/install-codex-plugin.mjs</pre>
               showToast(t('spawnedOk'));
             } else {
               await copyTextReliable(freshBrief);
-              state.actionNotice = { warn: true, text: t('spawnManual') };
+              state.actionNotice = { warn: true, text: isEmbedded ? t('spawnManual') : t('spawnManualHttp') };
               showToast(t('copied'));
             }
             await loadSnapshot();
           } catch (err) {
-            state.actionNotice = { warn: true, text: '触发失败：' + (err && err.message ? err.message : String(err)) };
+            state.actionNotice = { warn: true, text: t('spawnFailedPrefix') + (err && err.message ? err.message : String(err)) };
             await loadSnapshot();
           } finally {
             btn.disabled = false;
@@ -2272,7 +2334,7 @@ node scripts/install-codex-plugin.mjs</pre>
         document.getElementById('delChainBtn')?.addEventListener('click', async () => {
           if (state.confirmDeleteChainId !== selectedChain.chainId) {
             state.confirmDeleteChainId = selectedChain.chainId;
-            state.actionNotice = { warn: true, text: t('deleteSafeHint') + '（再点一次确认移除）' };
+            state.actionNotice = { warn: true, text: t('deleteSafeHint') + t('deleteConfirmAgain') };
             render();
             return;
           }
@@ -2303,7 +2365,9 @@ node scripts/install-codex-plugin.mjs</pre>
             badgeText.textContent = 'v' + v + ' · ' + t('badgeUpdateTag') + ' v' + info.latestVersion;
           } else if (needsReopen) {
             badge.classList.add('has-update');
-            badgeText.textContent = state.lang === 'en' ? 'v' + v + ' · Reopen Panel' : 'v' + v + ' · 重开面板刷新';
+            badgeText.textContent = isEmbedded
+              ? (state.lang === 'en' ? 'v' + v + ' · Reopen Panel' : 'v' + v + ' · 重开面板刷新')
+              : (state.lang === 'en' ? 'v' + v + ' · Reload Page' : 'v' + v + ' · 刷新页面');
           } else {
             badge.classList.remove('has-update');
             badgeText.textContent = 'v' + v;
@@ -2313,9 +2377,13 @@ node scripts/install-codex-plugin.mjs</pre>
           if (info && info.status === 'update_available') {
             statusEl.textContent = t('updateAvailable') + ' v' + info.latestVersion;
           } else if (needsReopen) {
-            statusEl.textContent = state.lang === 'en'
-              ? 'Local plugin upgraded to v' + v + '. Close & reopen this panel to load the latest UI.'
-              : '本机插件已升级至 v' + v + '，关闭并重开右侧 Pass On 面板即可刷新最新界面。';
+            statusEl.textContent = isEmbedded
+              ? (state.lang === 'en'
+                ? 'Local plugin upgraded to v' + v + '. Close & reopen this panel to load the latest UI.'
+                : '本机插件已升级至 v' + v + '，关闭并重开右侧 Pass On 面板即可刷新最新界面。')
+              : (state.lang === 'en'
+                ? 'Local plugin upgraded to v' + v + '. Refresh this page (or restart the board server) to load the latest UI.'
+                : '本机插件已升级至 v' + v + '，刷新当前浏览器页面（或重新打开看板）即可加载最新界面。');
           } else if (!info) {
             statusEl.textContent = t('updateHintIdle');
           } else if (info.status === 'up_to_date') {
@@ -2368,6 +2436,7 @@ node scripts/install-codex-plugin.mjs</pre>
 
       async function loadSnapshot() {
         try {
+          state.lastRefreshAt = Date.now();
           const data = await callTool('board_get_snapshot', {
             project: state.project || undefined,
             query: state.query || undefined,
@@ -2468,7 +2537,7 @@ node scripts/install-codex-plugin.mjs</pre>
           });
           showToast(t('relayCurrentSent'));
         } catch (err) {
-          showToast((err && err.message) || '发送失败');
+          showToast((err && err.message) || t('sendFailed'));
         }
       });
 
@@ -2501,8 +2570,16 @@ node scripts/install-codex-plugin.mjs</pre>
       });
 
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible' && Date.now() - state.lastUpdateCheckAt > 300000) {
-          runUpdateCheck(true);
+        if (document.visibilityState === 'visible') {
+          const activeEl = document.activeElement;
+          const isTyping = activeEl && (activeEl.id === 'searchInput' || activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+          if (!isTyping && !state.confirmDeleteChainId && Date.now() - state.lastRefreshAt > 2000) {
+            loadSnapshot();
+          }
+          if (!isEmbedded) sendBoardPresence('heartbeat');
+          if (Date.now() - state.lastUpdateCheckAt > 300000) {
+            runUpdateCheck(true);
+          }
         }
       });
 
@@ -2510,6 +2587,7 @@ node scripts/install-codex-plugin.mjs</pre>
         state.project = e.target.value;
         state.selectedChainId = null;
         state.selectedLegId = null;
+        if (!isEmbedded) sendBoardPresence('heartbeat');
         loadSnapshot();
       });
 
@@ -2546,6 +2624,40 @@ node scripts/install-codex-plugin.mjs</pre>
           } catch {
             // proceed even if host does not reply to ui/initialize
           }
+        } else {
+          const params = new URLSearchParams(window.location.search);
+          const qpProject = params.get('project');
+          const qpQuery = params.get('query');
+          const qpStatus = params.get('status');
+          if (qpProject) state.project = qpProject;
+          if (qpQuery) {
+            state.query = qpQuery;
+            const searchEl = document.getElementById('searchInput');
+            if (searchEl) searchEl.value = qpQuery;
+          }
+          if (qpStatus === 'completed' || qpStatus === 'archived') {
+            state.tab = 'completed';
+          }
+          try {
+            const bootRes = await sendMcpMessage('pass_on/bootstrap', {});
+            const ctx = (bootRes && bootRes.hostContext) || (bootRes && bootRes.structuredContent && bootRes.structuredContent.hostContext);
+            if (ctx && typeof ctx === 'object') {
+              state.hostContext = { ...state.hostContext, ...ctx };
+              if (ctx.theme === 'dark' || ctx.theme === 'light') {
+                applyHostTheme(ctx.theme);
+              }
+            }
+          } catch {
+            // proceed to direct snapshot load if bootstrap unavailable
+          }
+          sendBoardPresence('heartbeat');
+          heartbeatTimer = setInterval(() => {
+            sendBoardPresence('heartbeat');
+          }, 20000);
+          window.addEventListener('pagehide', () => {
+            if (heartbeatTimer) clearInterval(heartbeatTimer);
+            sendBoardPresence('bye');
+          });
         }
         await loadSnapshot();
         runUpdateCheck(true);

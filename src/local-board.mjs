@@ -2,12 +2,16 @@ import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeProject } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_APP_HTML_PATH = path.resolve(__dirname, '../ui/app.html');
 const MAX_BODY_BYTES = 1024 * 1024;
+export const TAB_REUSE_WINDOW_MS = 150_000;
+const PRESERVED_QUERY_KEYS = ['project', 'query', 'status'];
 
 const ALLOWED_BOARD_TOOLS = new Set([
   'open_pass_on_board',
@@ -57,24 +61,23 @@ function readJsonBody(req) {
   });
 }
 
+export function getBrowserOpenCommand(url, platform = process.platform) {
+  if (platform === 'darwin') {
+    return { cmd: 'open', args: [url] };
+  }
+  if (platform === 'win32') {
+    return { cmd: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', url] };
+  }
+  return { cmd: 'xdg-open', args: [url] };
+}
+
 export function openUrlInDefaultBrowser(url) {
   return new Promise((resolve) => {
     if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d+\//.test(url)) {
       resolve({ opened: false, error: 'Invalid local board URL' });
       return;
     }
-    let cmd;
-    let args;
-    if (process.platform === 'darwin') {
-      cmd = 'open';
-      args = [url];
-    } else if (process.platform === 'win32') {
-      cmd = 'cmd';
-      args = ['/c', 'start', '', url];
-    } else {
-      cmd = 'xdg-open';
-      args = [url];
-    }
+    const { cmd, args } = getBrowserOpenCommand(url, process.platform);
     execFile(cmd, args, { timeout: 5000 }, (err) => {
       if (err) {
         resolve({ opened: false, error: err.message });
@@ -98,6 +101,46 @@ function parseCookies(cookieHeader) {
   return out;
 }
 
+function readCodexHostTheme(envObj = process.env) {
+  const codexHome =
+    (envObj && typeof envObj.CODEX_HOME === 'string' && envObj.CODEX_HOME.trim()) ||
+    path.join(os.homedir(), '.codex');
+  const configPath = path.join(codexHome, 'config.toml');
+  try {
+    if (!fs.existsSync(configPath)) return null;
+    const raw = fs.readFileSync(configPath, 'utf8');
+    const m = raw.match(/^\s*appearanceTheme\s*=\s*["']?([^"'\r\n#]+)["']?/im);
+    if (!m || !m[1]) return null;
+    const val = m[1].trim().toLowerCase();
+    if (val.includes('dark')) return 'dark';
+    if (val.includes('light')) return 'light';
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveHostContext(rpcOptions = {}) {
+  const envObj = rpcOptions.env || process.env;
+  const clientName = String(rpcOptions.sessionState?.clientInfo?.name || '');
+  let host = 'local';
+  if (/antigravity/i.test(clientName)) {
+    host = 'antigravity';
+  } else if (
+    /codex/i.test(clientName) ||
+    Boolean(envObj?.CODEX_THREAD_ID || envObj?.CODEX_SANDBOX || envObj?.CODEX_CI || envObj?.CODEX_MANAGED_BY_NPM)
+  ) {
+    host = 'codex';
+  }
+  const theme = host === 'codex' ? readCodexHostTheme(envObj) : null;
+  return { host, theme, isHttpMode: true };
+}
+
+function normalizeBoardProjectKey(project) {
+  if (typeof project !== 'string' || !project.trim() || project.trim() === 'all') return '';
+  return normalizeProject(project.trim()).projectKey;
+}
+
 /**
  * Localhost-only HTTP bridge serving ui/app.html on GET / and JSON-RPC POST /rpc
  * for MCP hosts without native embedded MCP Apps UI (e.g., Codex).
@@ -112,6 +155,7 @@ export function createLocalBoardServer({
 }) {
   const token = crypto.randomBytes(24).toString('hex');
   const sessionCookie = crypto.randomBytes(24).toString('hex');
+  const activeTabs = new Map();
   let server = null;
   let port = null;
   let startPromise = null;
@@ -121,9 +165,21 @@ export function createLocalBoardServer({
     return appHtmlPath || process.env.PASS_ON_APP_HTML || DEFAULT_APP_HTML_PATH;
   }
 
-  function buildUrl() {
+  function buildUrl(openArgs = {}) {
     if (!port) return null;
-    return `http://127.0.0.1:${port}/?token=${token}`;
+    const params = new URLSearchParams();
+    params.set('token', token);
+    for (const key of PRESERVED_QUERY_KEYS) {
+      const val = openArgs && openArgs[key];
+      if (typeof val !== 'string' || !val.trim()) continue;
+      if (key === 'project') {
+        const normalizedKey = normalizeBoardProjectKey(val);
+        if (normalizedKey) params.set(key, normalizedKey);
+      } else {
+        params.set(key, val.trim());
+      }
+    }
+    return `http://127.0.0.1:${port}/?${params.toString()}`;
   }
 
   function buildSafeOrigin() {
@@ -131,15 +187,87 @@ export function createLocalBoardServer({
     return `http://127.0.0.1:${port}`;
   }
 
+  function pruneActiveTabs(nowMs = Date.now()) {
+    for (const [id, entry] of activeTabs.entries()) {
+      if (!entry || nowMs - entry.lastSeenAt > TAB_REUSE_WINDOW_MS) {
+        activeTabs.delete(id);
+      }
+    }
+  }
+
+  function recordHeartbeat({ tabId, project } = {}) {
+    const id = typeof tabId === 'string' && tabId.trim() ? tabId.trim().slice(0, 64) : 'default';
+    const projectKey = normalizeBoardProjectKey(project);
+    const nowMs = Date.now();
+    pruneActiveTabs(nowMs);
+    activeTabs.set(id, { tabId: id, projectKey, lastSeenAt: nowMs });
+    return { ok: true, activeTabs: activeTabs.size };
+  }
+
+  function recordBye({ tabId } = {}) {
+    const id = typeof tabId === 'string' && tabId.trim() ? tabId.trim().slice(0, 64) : 'default';
+    activeTabs.delete(id);
+    return { ok: true, activeTabs: activeTabs.size };
+  }
+
+  function hasReusableTab(project) {
+    pruneActiveTabs();
+    const targetKey = normalizeBoardProjectKey(project);
+    for (const entry of activeTabs.values()) {
+      if (entry.projectKey === targetKey) return true;
+    }
+    return false;
+  }
+
   function hasValidSessionCookie(req) {
     const cookies = parseCookies(req.headers.cookie);
     return timingSafeEqualStr(cookies.pass_on_sid || '', sessionCookie);
   }
 
+  function isAuthorizedApiRequest(req) {
+    const headerToken = String(req.headers['x-pass-on-token'] || '');
+    const cookieAuthed =
+      hasValidSessionCookie(req) && String(req.headers['x-pass-on-requested-with'] || '') === '1';
+    const tokenAuthed = Boolean(headerToken) && timingSafeEqualStr(headerToken, token);
+    return cookieAuthed || tokenAuthed;
+  }
+
   function injectStandaloneBridgeMeta(html) {
-    const metaTag = '<meta name="pass-on-bridge" content="http" />';
-    if (html.includes(metaTag)) return html;
-    return html.replace(/<head>/i, `<head>\n  ${metaTag}`);
+    const prefs = store && typeof store.getPrefs === 'function' ? store.getPrefs() : { theme: 'apollo', lang: 'zh' };
+    const hostContext = resolveHostContext(rpcOptions);
+    const safeTheme = prefs.theme || 'apollo';
+    const safeLang = prefs.lang === 'en' ? 'en' : 'zh-CN';
+
+    let out = html.replace(/<html([^>]*)>/i, (full, attrs) => {
+      let nextAttrs = attrs;
+      if (/data-theme="[^"]*"/i.test(nextAttrs)) {
+        nextAttrs = nextAttrs.replace(/data-theme="[^"]*"/i, `data-theme="${safeTheme}"`);
+      } else {
+        nextAttrs += ` data-theme="${safeTheme}"`;
+      }
+      if (/lang="[^"]*"/i.test(nextAttrs)) {
+        nextAttrs = nextAttrs.replace(/lang="[^"]*"/i, `lang="${safeLang}"`);
+      } else {
+        nextAttrs += ` lang="${safeLang}"`;
+      }
+      if (hostContext.theme === 'dark' || hostContext.theme === 'light') {
+        if (/data-host-theme="[^"]*"/i.test(nextAttrs)) {
+          nextAttrs = nextAttrs.replace(/data-host-theme="[^"]*"/i, `data-host-theme="${hostContext.theme}"`);
+        } else {
+          nextAttrs += ` data-host-theme="${hostContext.theme}"`;
+        }
+      }
+      return `<html${nextAttrs}>`;
+    });
+
+    const metaTags = [
+      '<meta name="pass-on-bridge" content="http" />',
+      `<meta name="pass-on-host" content="${hostContext.host}" />`,
+    ].join('\n  ');
+    if (!out.includes('name="pass-on-bridge"')) {
+      out = out.replace(/<head>/i, `<head>\n  ${metaTags}`);
+    }
+    return out;
   }
 
   function isAllowedHostAndOrigin(req) {
@@ -185,8 +313,20 @@ export function createLocalBoardServer({
                 res.end('Unauthorized: invalid Pass On session token.');
                 return;
               }
+              const nextParams = new URLSearchParams();
+              for (const key of PRESERVED_QUERY_KEYS) {
+                const val = urlObj.searchParams.get(key);
+                if (!val || !val.trim()) continue;
+                if (key === 'project') {
+                  const normalizedKey = normalizeBoardProjectKey(val);
+                  if (normalizedKey) nextParams.set(key, normalizedKey);
+                } else {
+                  nextParams.set(key, val.trim());
+                }
+              }
+              const nextQuery = nextParams.toString();
               res.writeHead(302, {
-                Location: '/',
+                Location: nextQuery ? `/?${nextQuery}` : '/',
                 'Set-Cookie': `pass_on_sid=${sessionCookie}; HttpOnly; SameSite=Strict; Path=/`,
                 'Cache-Control': 'no-store',
               });
@@ -210,19 +350,50 @@ export function createLocalBoardServer({
             return;
           }
 
+          if (req.method === 'POST' && (urlObj.pathname === '/api/heartbeat' || urlObj.pathname === '/api/bye')) {
+            if (!isAuthorizedApiRequest(req)) {
+              res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ error: 'Unauthorized' }));
+              return;
+            }
+            const body = await readJsonBody(req);
+            const result = urlObj.pathname === '/api/heartbeat' ? recordHeartbeat(body) : recordBye(body);
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+            });
+            res.end(JSON.stringify(result));
+            return;
+          }
+
           if (req.method === 'POST' && (urlObj.pathname === '/rpc' || urlObj.pathname === '/api/rpc')) {
-            const headerToken = String(req.headers['x-pass-on-token'] || '');
-            const cookieAuthed =
-              hasValidSessionCookie(req) && String(req.headers['x-pass-on-requested-with'] || '') === '1';
-            const tokenAuthed = Boolean(headerToken) && timingSafeEqualStr(headerToken, token);
-            if (!cookieAuthed && !tokenAuthed) {
+            if (!isAuthorizedApiRequest(req)) {
               res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
               res.end(JSON.stringify({ error: 'Unauthorized' }));
               return;
             }
 
             const body = await readJsonBody(req);
+            if (body && body.method === 'pass_on/heartbeat') {
+              const result = recordHeartbeat(body.params || {});
+              res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id ?? null, result }));
+              return;
+            }
+            if (body && body.method === 'pass_on/bye') {
+              const result = recordBye(body.params || {});
+              res.writeHead(200, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id ?? null, result }));
+              return;
+            }
             if (body && body.method === 'pass_on/bootstrap') {
+              const hostContext = resolveHostContext(rpcOptions);
               const snapshotResp = await handleRpcAsync(
                 store,
                 {
@@ -236,6 +407,12 @@ export function createLocalBoardServer({
                 },
                 { ...rpcOptions, disableLocalBoard: true }
               );
+              if (snapshotResp && snapshotResp.result && typeof snapshotResp.result === 'object') {
+                snapshotResp.result.hostContext = hostContext;
+                if (snapshotResp.result.structuredContent && typeof snapshotResp.result.structuredContent === 'object') {
+                  snapshotResp.result.structuredContent.hostContext = hostContext;
+                }
+              }
               res.writeHead(200, {
                 'Content-Type': 'application/json; charset=utf-8',
                 'Cache-Control': 'no-store',
@@ -296,24 +473,30 @@ export function createLocalBoardServer({
   async function openBoard(args = {}) {
     lastOpenArgs = args && typeof args === 'object' ? { ...args } : {};
     const info = await ensureStarted();
-    let browserResult = { opened: false };
-    if (autoOpen && typeof openBrowserFn === 'function') {
-      browserResult = await Promise.resolve(openBrowserFn(info.url)).catch((err) => ({
+    const targetUrl = buildUrl(lastOpenArgs);
+    const reusedTab = hasReusableTab(lastOpenArgs.project);
+    let browserResult = { opened: reusedTab };
+    if (!reusedTab && autoOpen && typeof openBrowserFn === 'function') {
+      browserResult = await Promise.resolve(openBrowserFn(targetUrl)).catch((err) => ({
         opened: false,
         error: err instanceof Error ? err.message : String(err),
       }));
     }
     return {
-      url: info.url,
+      url: targetUrl,
       safeOrigin: buildSafeOrigin(),
       port: info.port,
       openedInBrowser: Boolean(browserResult && browserResult.opened),
+      reusedTab,
     };
   }
 
   function close() {
     if (server) {
       try {
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+        }
         server.close();
       } catch {
         // Ignore close error
@@ -321,6 +504,7 @@ export function createLocalBoardServer({
       server = null;
       port = null;
       startPromise = null;
+      activeTabs.clear();
     }
   }
 

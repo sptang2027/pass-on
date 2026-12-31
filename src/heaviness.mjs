@@ -183,6 +183,7 @@ export function formatHeavyReminderMessage({
   compactionCount = 0,
   usagePct = null,
   codexMode = false,
+  codexCanAutoConfirm = true,
 } = {}) {
   const count = Number.isFinite(Number(compactionCount)) ? Math.max(0, Math.floor(Number(compactionCount))) : 0;
   const pct = typeof usagePct === 'number' && Number.isFinite(usagePct) ? Math.round(usagePct) : null;
@@ -195,7 +196,9 @@ export function formatHeavyReminderMessage({
 
   let body;
   if (codexMode) {
-    body = `Pass On 提醒你：当前会话已经偏重${statusParen}，再聊容易变慢或丢细节。回复「好」我先帮你把完整交接单存进本机，你在新窗口直接说一句「接着刚才做」就能无缝接上。`;
+    body = codexCanAutoConfirm
+      ? `Pass On 提醒你：当前会话已经偏重${statusParen}，再聊容易变慢或丢细节。回复「好」我先帮你把完整交接单存进本机，你在新窗口直接说一句「接着刚才做」就能无缝接上。`
+      : `Pass On 提醒你：当前会话已经偏重${statusParen}，再聊容易变慢或丢细节。需要交接时直接说「换个新窗继续」，我先帮你把完整交接单存进本机，你在新窗口说一句「接着刚才做」就能无缝接上。`;
   } else if (tier === 'first_high') {
     body = `Pass On 提醒你：当前对话已经占到 ${pctText || '78%'}，继续聊下去耗时和消耗都会变大。忙完这一步直接回复「好」，我就把来龙去脉打包带去清爽新窗口；想留在原窗继续，忽略这句就行。`;
   } else if (tier === 'compacted') {

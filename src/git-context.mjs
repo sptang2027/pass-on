@@ -86,7 +86,13 @@ export function captureGitSnapshot(projectPath) {
 
 function normalizePathForMatch(value) {
   if (typeof value !== 'string' || !value.trim()) return '';
-  return path.resolve(value.trim()).replace(/\/+$/, '').toLowerCase();
+  let resolved = path.resolve(value.trim());
+  try {
+    resolved = fs.realpathSync(resolved);
+  } catch {
+    // Keep path.resolve fallback for non-existent paths
+  }
+  return resolved.replace(/\/+$/, '').toLowerCase();
 }
 
 function resolveSeenItDbCandidates(homeDir, projectPath) {
@@ -99,7 +105,7 @@ function resolveSeenItDbCandidates(homeDir, projectPath) {
     try {
       const roots = JSON.parse(fs.readFileSync(rootsFile, 'utf8'));
       if (roots && typeof roots === 'object') {
-        const matchedKeys = [];
+        const matched = [];
         for (const [key, rootValue] of Object.entries(roots)) {
           const normRoot =
             typeof rootValue === 'string'
@@ -111,10 +117,11 @@ function resolveSeenItDbCandidates(homeDir, projectPath) {
                   : '';
           if (!normRoot) continue;
           if (normProject && (normRoot === normProject || normProject.startsWith(`${normRoot}/`))) {
-            matchedKeys.unshift(key);
+            matched.push({ key, length: normRoot.length });
           }
         }
-        for (const key of matchedKeys) {
+        matched.sort((a, b) => b.length - a.length);
+        for (const { key } of matched) {
           const dbPath = path.join(homeDir, key, 'index.sqlite');
           if (fs.existsSync(dbPath)) {
             candidates.push({ dbPath, projectKey: key });

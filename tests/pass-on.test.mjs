@@ -17,14 +17,25 @@ import {
   readConversationModelId,
 } from '../src/heaviness.mjs';
 import { scanAntigravityHistory } from '../src/history-scanner.mjs';
-import { createLocalBoardServer } from '../src/local-board.mjs';
+import {
+  TAB_REUSE_WINDOW_MS,
+  createLocalBoardServer,
+  getBrowserOpenCommand,
+} from '../src/local-board.mjs';
+import { readCodexSessionHeaviness, findLiveRescueSession } from '../src/live-rescue.mjs';
 import {
   APP_RESOURCE_MIME_TYPE,
   APP_RESOURCE_URI,
   SERVER_INFO,
   handleJsonRpcMessageAsync,
 } from '../src/mcp-server.mjs';
-import { VALID_LANGS, VALID_THEMES, createPassOnStore, normalizeProject } from '../src/store.mjs';
+import {
+  VALID_LANGS,
+  VALID_THEMES,
+  createPassOnStore,
+  getProjectKeyCandidates,
+  normalizeProject,
+} from '../src/store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -1640,4 +1651,483 @@ test('model inheritance: handoff_relay and board_spawn_relay inherit source conv
   );
   assert.equal(boardResp.result.structuredContent.model, 'gemini-4-neon-high');
   assert.equal(seenModels[2], 'gemini-4-neon-high');
+});
+
+test('codex fixes: compaction beyond 32KB, exact session match, busy_timeout, normalizeProject, longest Seen It prefix', async (t) => {
+  const { readCodexSessionHeaviness } = await import('../src/live-rescue.mjs');
+  const dir = makeTempDir(t);
+
+  // 1. Store busy_timeout & turn_counter write cap beyond confirmation window
+  const storeDir = path.join(dir, 'store');
+  const store = createPassOnStore({ baseDir: storeDir });
+  t.after(() => store.close());
+
+  const inspectDb = new DatabaseSync(store.dbPath, { readOnly: true });
+  t.after(() => inspectDb.close());
+  // Verify heavy reminder emits once, tracks turns 1 -> 2, and stops writing > 2
+  assert.equal(store.shouldEmitHeavyReminder('conv-cap-1', { compactionCount: 3, usagePct: 65, nowMs: 1000 }), true);
+  assert.equal(store.shouldEmitHeavyReminder('conv-cap-1', { compactionCount: 3, usagePct: 65, nowMs: 2000 }), false);
+  assert.equal(store.shouldEmitHeavyReminder('conv-cap-1', { compactionCount: 3, usagePct: 65, nowMs: 3000 }), false);
+  assert.equal(store.shouldEmitHeavyReminder('conv-cap-1', { compactionCount: 3, usagePct: 65, nowMs: 4000 }), false);
+  const stateRow = inspectDb.prepare('SELECT turn_counter FROM monitor_state WHERE conversation_id = ?').get('conv-cap-1');
+  assert.equal(Number(stateRow.turn_counter), 2);
+
+  // Check busy_timeout pragma exists in store implementation
+  const storeSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/store.mjs'), 'utf8');
+  assert.match(storeSrc, /PRAGMA busy_timeout = 5000;/);
+
+  // 2. normalizeProject resolves symlink and walks up to .git root
+  const realRepo = path.join(dir, 'real-repo');
+  const subDir = path.join(realRepo, 'packages', 'app');
+  fs.mkdirSync(path.join(realRepo, '.git'), { recursive: true });
+  fs.mkdirSync(subDir, { recursive: true });
+  const linkPath = path.join(dir, 'link-repo');
+  fs.symlinkSync(realRepo, linkPath);
+  assert.equal(normalizeProject(subDir).projectKey, normalizeProject(realRepo).projectKey);
+  assert.equal(normalizeProject(linkPath).projectKey, normalizeProject(realRepo).projectKey);
+
+  // 3. Seen It longest-prefix sorting
+  const seenHome = path.join(dir, 'seen-it');
+  const rootDbDir = path.join(seenHome, 'parent-key');
+  const childDbDir = path.join(seenHome, 'child-key');
+  fs.mkdirSync(rootDbDir, { recursive: true });
+  fs.mkdirSync(childDbDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(seenHome, '.project-roots.json'),
+    JSON.stringify({
+      'parent-key': realRepo,
+      'child-key': subDir,
+    })
+  );
+  const pDb = new DatabaseSync(path.join(rootDbDir, 'index.sqlite'));
+  pDb.exec('CREATE TABLE sources (source_id TEXT, title TEXT, canonical_url TEXT, updated_at TEXT)');
+  pDb.prepare("INSERT INTO sources VALUES ('parent-1', 'Parent Doc', 'https://example.com/p', '2026-12-30T00:00:00Z')").run();
+  pDb.close();
+  const cDb = new DatabaseSync(path.join(childDbDir, 'index.sqlite'));
+  cDb.exec('CREATE TABLE sources (source_id TEXT, title TEXT, canonical_url TEXT, updated_at TEXT)');
+  cDb.prepare("INSERT INTO sources VALUES ('child-1', 'Child Doc', 'https://example.com/c', '2026-12-30T00:00:00Z')").run();
+  cDb.close();
+  const prevMediaHome = process.env.MEDIA_MEMORY_HOME;
+  process.env.MEDIA_MEMORY_HOME = seenHome;
+  try {
+    const refs = lookupSeenItRefs(path.join(linkPath, 'packages', 'app'), 1);
+    assert.equal(refs.length, 1);
+    assert.equal(refs[0].sourceId, 'child-1');
+  } finally {
+    if (prevMediaHome === undefined) delete process.env.MEDIA_MEMORY_HOME;
+    else process.env.MEDIA_MEMORY_HOME = prevMediaHome;
+  }
+
+  // 4. Compaction counting across full JSONL beyond 32KB tail & widened token_count search
+  const codexSessions = path.join(dir, 'codex-sessions');
+  fs.mkdirSync(codexSessions, { recursive: true });
+  const nowIso = new Date().toISOString();
+  const padText = 'x'.repeat(2000);
+  const lines = [
+    JSON.stringify({ timestamp: nowIso, type: 'session_meta', payload: { session_id: 'exact-sess-1', cwd: realRepo } }),
+    JSON.stringify({ timestamp: nowIso, type: 'compacted', payload: {} }),
+    JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'context_compacted' } }),
+    JSON.stringify({
+      timestamp: nowIso,
+      type: 'event_msg',
+      payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 120000 }, model_context_window: 200000 } },
+    }),
+  ];
+  for (let i = 0; i < 30; i += 1) {
+    lines.push(JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'agent_note', text: padText } }));
+  }
+  lines.push(JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'context_compacted' } }));
+  fs.writeFileSync(path.join(codexSessions, 'rollout-other-name.jsonl'), lines.join('\n'));
+  // Add a misleading filename whose metadata session_id does NOT match exact-sess-1
+  fs.writeFileSync(
+    path.join(codexSessions, 'rollout-exact-sess-1-decoy.jsonl'),
+    [
+      JSON.stringify({ timestamp: nowIso, type: 'session_meta', payload: { session_id: 'decoy-sess', cwd: realRepo } }),
+      JSON.stringify({ timestamp: nowIso, type: 'event_msg', payload: { type: 'context_compacted' } }),
+    ].join('\n')
+  );
+
+  const heavy = readCodexSessionHeaviness({
+    sessionId: 'exact-sess-1',
+    cwd: realRepo,
+    codexSessionsDir: codexSessions,
+  });
+  assert.equal(heavy.sessionId, 'exact-sess-1');
+  assert.equal(heavy.compactionCount, 3);
+  assert.equal(heavy.usedTokens, 120000);
+  assert.equal(heavy.usagePct, 60);
+  assert.equal(heavy.heavy, true);
+});
+
+test('codex fixes: tools/list filtering, Codex handoff_relay defaults, local-board redirect/reuse/theme, pre-invocation guard, install script', async (t) => {
+  const { compareSemver, mergeCodexHook, removeCodexHook, resolveInstalledHookScriptPath } = await import(
+    '../scripts/install-codex-plugin.mjs'
+  );
+  const dir = makeTempDir(t);
+  const store = createPassOnStore({ baseDir: path.join(dir, 'store') });
+  t.after(() => store.close());
+  store.setPrefs({ theme: 'mint', lang: 'en' });
+
+  // 1. tools/list hides app-only tools for non-embedded Codex sessions after initialize, while tools/call still works
+  const sessionState = { initialized: false, clientInfo: null, supportsEmbeddedUi: false };
+  await handleJsonRpcMessageAsync(
+    store,
+    { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'codex-mcp-client' } } },
+    { sessionState }
+  );
+  const listResp = await handleJsonRpcMessageAsync(
+    store,
+    { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+    { sessionState }
+  );
+  const names = listResp.result.tools.map((tool) => tool.name);
+  assert.ok(names.includes('open_pass_on_board'));
+  assert.ok(!names.includes('board_get_snapshot'));
+  assert.ok(!names.includes('board_set_pref'));
+  assert.ok(!names.includes('board_delete_handoff'));
+  assert.ok(!names.includes('board_spawn_relay'));
+
+  const snapCall = await handleJsonRpcMessageAsync(
+    store,
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'board_get_snapshot', arguments: {} } },
+    { sessionState }
+  );
+  assert.equal(snapCall.result.structuredContent.prefs.theme, 'mint');
+
+  // 2. handoff_relay defaults sourceTool to 'codex' and tailors summaryText for Codex callers
+  const relayResp = await handleJsonRpcMessageAsync(
+    store,
+    {
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'handoff_relay', arguments: { project: 'codex-proj', title: 'Codex 交接测试', skipGitSnapshot: true, skipSeenItRefs: true } },
+    },
+    { sessionState, env: {} }
+  );
+  assert.equal(relayResp.result.structuredContent.handoff.sourceTool, 'codex');
+  assert.match(relayResp.result.content[0].text, /Codex/);
+  assert.doesNotMatch(relayResp.result.content[0].text, /ConversationService\/CreateConversation/);
+
+  // 3. local-board preserves query params across 302 redirect, injects prefs & hostTheme, and reuses active tab via heartbeat/bye
+  const codexHome = path.join(dir, 'codex-home');
+  fs.mkdirSync(codexHome, { recursive: true });
+  fs.writeFileSync(path.join(codexHome, 'config.toml'), 'appearanceTheme = "dark"\n');
+  const htmlPath = path.join(dir, 'app.html');
+  fs.writeFileSync(htmlPath, '<!doctype html><html lang="zh-CN" data-theme="apollo" data-host-theme="light"><head><title>Board</title></head><body>OK</body></html>');
+
+  let openCount = 0;
+  const board = createLocalBoardServer({
+    store,
+    handleRpcAsync: handleJsonRpcMessageAsync,
+    rpcOptions: { sessionState, env: { CODEX_HOME: codexHome } },
+    appHtmlPath: htmlPath,
+    openBrowserFn: async () => {
+      openCount += 1;
+      return { opened: true };
+    },
+    autoOpen: true,
+  });
+  t.after(() => board.close());
+
+  const open1 = await board.openBoard({ project: 'codex-proj', query: '测试', status: 'active' });
+  assert.equal(open1.reusedTab, false);
+  assert.equal(openCount, 1);
+
+  const authRes = await fetch(open1.url, { redirect: 'manual' });
+  assert.equal(authRes.status, 302);
+  const loc = authRes.headers.get('location') || '';
+  const expectedCodexProjKey = normalizeProject('codex-proj').projectKey;
+  assert.match(loc, new RegExp(`project=${expectedCodexProjKey}`));
+  assert.match(loc, /status=active/);
+  assert.match(loc, /query=/);
+  assert.doesNotMatch(loc, /token=/);
+
+  const cookie = (authRes.headers.get('set-cookie') || '').split(';')[0];
+  const htmlRes = await fetch(`http://127.0.0.1:${open1.port}/`, { headers: { Cookie: cookie } });
+  const htmlBody = await htmlRes.text();
+  assert.match(htmlBody, /data-theme="mint"/);
+  assert.match(htmlBody, /lang="en"/);
+  assert.match(htmlBody, /data-host-theme="dark"/);
+  assert.match(htmlBody, /name="pass-on-host" content="codex"/);
+
+  // Heartbeat via /api/heartbeat causes next openBoard for same project to reuse tab
+  const hbRes = await fetch(`http://127.0.0.1:${open1.port}/api/heartbeat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'x-pass-on-requested-with': '1' },
+    body: JSON.stringify({ tabId: 'tab-1', project: 'codex-proj' }),
+  });
+  assert.equal(hbRes.status, 200);
+  const open2 = await board.openBoard({ project: 'codex-proj' });
+  assert.equal(open2.reusedTab, true);
+  assert.equal(openCount, 1);
+
+  // Bootstrap exposes hostContext
+  const bootRes = await fetch(`http://127.0.0.1:${open1.port}/rpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'x-pass-on-requested-with': '1' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'pass_on/bootstrap' }),
+  });
+  const bootJson = await bootRes.json();
+  assert.deepEqual(bootJson.result.hostContext, { host: 'codex', theme: 'dark', isHttpMode: true });
+
+  // Bye clears tab so subsequent openBoard opens again
+  await fetch(`http://127.0.0.1:${open1.port}/api/bye`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie, 'x-pass-on-requested-with': '1' },
+    body: JSON.stringify({ tabId: 'tab-1' }),
+  });
+  const open3 = await board.openBoard({ project: 'codex-proj' });
+  assert.equal(open3.reusedTab, false);
+  assert.equal(openCount, 2);
+
+  // 4. pre-invocation skips reminder confirmation when Codex session_id is missing (codex:${cwd} fallback)
+  const fallbackConvId = `codex:${dir}`;
+  assert.equal(store.shouldEmitHeavyReminder(fallbackConvId, { compactionCount: 3, usagePct: 70 }), true);
+  const noSessionConfirm = runHook(
+    'hooks/pre-invocation.mjs',
+    { hook_event_name: 'UserPromptSubmit', cwd: dir, prompt: '好' },
+    { PASS_ON_HOME: path.join(dir, 'store'), PASS_ON_CODEX_SESSIONS_DIR: path.join(dir, 'no-codex') }
+  );
+  assert.deepEqual(noSessionConfirm, {});
+
+  // 5. install-codex-plugin registers & removes SessionStart idempotently + semver sorts cache versions
+  const hooksJson = path.join(codexHome, 'hooks.json');
+  const fakeHookA = path.join(dir, 'hooks', 'pre-invocation.mjs');
+  const fakeStartA = path.join(dir, 'hooks', 'session-start.mjs');
+  mergeCodexHook(hooksJson, fakeHookA, '/usr/bin/node', fakeStartA);
+  mergeCodexHook(hooksJson, fakeHookA, '/usr/bin/node', fakeStartA);
+  const hooksAfterMerge = JSON.parse(fs.readFileSync(hooksJson, 'utf8'));
+  assert.equal(hooksAfterMerge.hooks.UserPromptSubmit.length, 1);
+  assert.equal(hooksAfterMerge.hooks.SessionStart.length, 1);
+  assert.equal(hooksAfterMerge.hooks.SessionStart[0].hooks[0].statusMessage, 'Pass On session start');
+
+  const removed = removeCodexHook(hooksJson);
+  assert.equal(removed.removed, true);
+  assert.equal(removed.removedUserPromptSubmitHooks, 1);
+  assert.equal(removed.removedSessionStartHooks, 1);
+
+  assert.ok(compareSemver('0.10.0', '0.2.1') > 0);
+  assert.ok(compareSemver('1.0.0', '1.0.0-beta.1') > 0);
+  const cacheBase = path.join(codexHome, 'plugins', 'cache', 'pass-on', 'pass-on');
+  for (const ver of ['0.2.1', '0.10.0', '0.9.5']) {
+    const hDir = path.join(cacheBase, ver, 'hooks');
+    fs.mkdirSync(hDir, { recursive: true });
+    fs.writeFileSync(path.join(hDir, 'pre-invocation.mjs'), '');
+    fs.writeFileSync(path.join(hDir, 'session-start.mjs'), '');
+  }
+  const incompleteDir = path.join(cacheBase, '0.11.0', 'hooks');
+  fs.mkdirSync(incompleteDir, { recursive: true });
+  fs.writeFileSync(path.join(incompleteDir, 'pre-invocation.mjs'), '');
+  assert.match(resolveInstalledHookScriptPath('', codexHome), /0\.10\.0/);
+  assert.match(resolveInstalledHookScriptPath('0.2.1', codexHome), /0\.2\.1/);
+  const cleanedHooks = JSON.parse(fs.readFileSync(hooksJson, 'utf8'));
+  assert.equal(cleanedHooks.hooks.UserPromptSubmit, undefined);
+  assert.equal(cleanedHooks.hooks.SessionStart, undefined);
+});
+
+test('review blockers: disk compaction cache, utf8 backward tail, legacy project_key, Windows helper, normalized redirect URL, background heartbeat & companions', async (t) => {
+  const dir = makeTempDir(t);
+  const passOnHome = path.join(dir, 'pass-on-home');
+  const prevPassOnHome = process.env.PASS_ON_HOME;
+  process.env.PASS_ON_HOME = passOnHome;
+  t.after(() => {
+    if (prevPassOnHome === undefined) delete process.env.PASS_ON_HOME;
+    else process.env.PASS_ON_HOME = prevPassOnHome;
+  });
+
+  // 1. Incremental disk-cached Codex compaction scan & UTF-8 boundary-safe backward tail
+  const sessionsDir = path.join(dir, 'codex-sessions');
+  fs.mkdirSync(sessionsDir, { recursive: true });
+  const rolloutPath = path.join(sessionsDir, 'rollout-inc.jsonl');
+  const hugeNoise = 'x'.repeat(600 * 1024);
+  const initialLines = [
+    JSON.stringify({ type: 'session_meta', payload: { session_id: 'sess-inc', cwd: dir } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+    JSON.stringify({ type: 'response_item', payload: { role: 'user', content: [{ text: hugeNoise }] } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+    '',
+  ];
+  fs.writeFileSync(rolloutPath, initialLines.join('\n'), 'utf8');
+
+  const h1 = readCodexSessionHeaviness({ sessionId: 'sess-inc', cwd: dir, codexSessionsDir: sessionsDir });
+  assert.equal(h1.compactionCount, 2);
+
+  const cacheFile = path.join(passOnHome, '.codex-compaction-cache.json');
+  assert.ok(fs.existsSync(cacheFile), 'disk compaction cache should be persisted');
+  const cacheObj1 = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  assert.equal(cacheObj1[rolloutPath].count, 2);
+  assert.equal(cacheObj1[rolloutPath].done, true);
+  assert.equal(cacheObj1[rolloutPath].offset, fs.statSync(rolloutPath).size);
+
+  // Append a 3rd compaction and verify incremental resume updates count to 3
+  const appendedLines = [
+    JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: { input_tokens: 150000 }, model_context_window: 200000 } } }),
+    '',
+  ];
+  fs.appendFileSync(rolloutPath, appendedLines.join('\n'), 'utf8');
+  const h2 = readCodexSessionHeaviness({ sessionId: 'sess-inc', cwd: dir, codexSessionsDir: sessionsDir });
+  assert.equal(h2.compactionCount, 3);
+  assert.equal(h2.usagePct, 75);
+
+  const cacheObj2 = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+  assert.equal(cacheObj2[rolloutPath].count, 3);
+  assert.equal(cacheObj2[rolloutPath].size, fs.statSync(rolloutPath).size);
+
+  // Simulate truncation (replacement) -> resets cleanly to 1
+  const truncatedLines = [
+    JSON.stringify({ type: 'session_meta', payload: { session_id: 'sess-inc', cwd: dir } }),
+    JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+    '',
+  ];
+  fs.writeFileSync(rolloutPath, truncatedLines.join('\n'), 'utf8');
+  const h3 = readCodexSessionHeaviness({ sessionId: 'sess-inc', cwd: dir, codexSessionsDir: sessionsDir });
+  assert.equal(h3.compactionCount, 1);
+
+  // Verify UTF-8 multi-byte Chinese character split across 32KB chunk boundary stays intact
+  const utf8SessionPath = path.join(sessionsDir, 'rollout-utf8.jsonl');
+  const metaLine = JSON.stringify({ type: 'session_meta', payload: { session_id: 'sess-utf8', cwd: dir } });
+  const cjkMsg = '中文多字节边界测试你好世界';
+  const userLine = JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: cjkMsg } });
+  // Pad tail so the 32KB boundary from EOF lands inside a Chinese character
+  const fillerPayload = '汉'.repeat(11000); // 33KB of 3-byte UTF-8 chars
+  const fillerLine = JSON.stringify({ type: 'event_msg', payload: { type: 'assistant_note', note: fillerPayload } });
+  fs.writeFileSync(utf8SessionPath, [metaLine, userLine, fillerLine, ''].join('\n'), 'utf8');
+  const rescued = findLiveRescueSession({
+    project: dir,
+    brainDir: path.join(dir, 'no-brain'),
+    codexSessionsDir: sessionsDir,
+  });
+  assert.equal(rescued.found, true);
+  assert.match(rescued.latestUserMsg, /中文多字节边界测试你好世界/);
+  assert.doesNotMatch(rescued.latestUserMsg, /\uFFFD/);
+
+  // 2. Legacy raw project_key compatibility (symlink / subdirectory)
+  const store = createPassOnStore({ baseDir: passOnHome });
+  t.after(() => store.close());
+  const repoDir = path.join(dir, 'my-repo');
+  const subDir = path.join(repoDir, 'packages', 'sub');
+  fs.mkdirSync(path.join(repoDir, '.git'), { recursive: true });
+  fs.mkdirSync(subDir, { recursive: true });
+  const [canonicalKey, legacyKey] = getProjectKeyCandidates(subDir);
+  assert.notEqual(canonicalKey, legacyKey);
+
+  // Insert a legacy row directly with the old un-canonicalized key
+  const nowIso = new Date().toISOString();
+  const db = new DatabaseSync(store.dbPath);
+  t.after(() => db.close());
+  db.prepare(`
+    INSERT INTO handoffs (
+      id, chain_id, step_index, project_key, project_label, project_slug,
+      title, status, goal, progress_summary, brief_markdown, created_at, updated_at
+    ) VALUES (?, ?, 1, ?, 'sub', ?, '旧版路径接力', 'active', '兼容验证', '旧版键历史记录', '兼容验证旧版键历史记录', ?, ?)
+  `).run('ho_legacy_1', 'ch_legacy_1', legacyKey, legacyKey, nowIso, nowIso);
+  db.prepare(
+    'INSERT INTO handoffs_fts (handoff_id, title, goal, progress_summary, brief_markdown) VALUES (?, ?, ?, ?, ?)'
+  ).run('ho_legacy_1', '旧版路径接力', '兼容验证', '旧版键历史记录', '兼容验证旧版键历史记录');
+
+  const catalog = store.getProjectCatalog(subDir, { includeCrossProjectPulse: true });
+  assert.equal(catalog.activeChains.length, 1);
+  assert.equal(catalog.activeChains[0].latestHandoffId, 'ho_legacy_1');
+  // Legacy row of the same project must NOT appear in cross-project pulse
+  assert.equal(catalog.crossProjectPulse.length, 0);
+
+  const searchFts = store.search({ query: '旧版路径接力', project: subDir });
+  assert.equal(searchFts.handoffs.length, 1);
+  assert.equal(searchFts.handoffs[0].id, 'ho_legacy_1');
+
+  const searchLike = store.search({ query: '兼容', project: subDir });
+  assert.equal(searchLike.handoffs.length, 1);
+  assert.equal(searchLike.handoffs[0].id, 'ho_legacy_1');
+
+  const snap = store.getBoardSnapshot({ project: subDir });
+  assert.equal(snap.chains.length, 1);
+  assert.equal(snap.chains[0].chainId, 'ch_legacy_1');
+  assert.equal(snap.crossProjectPulse.length, 0);
+
+  // 3. Windows browser helper avoids cmd.exe & preserves query strings with '&'
+  const testUrl = 'http://127.0.0.1:4321/?token=abc&project=foo-12345678&status=active';
+  const winCmd = getBrowserOpenCommand(testUrl, 'win32');
+  assert.equal(winCmd.cmd, 'rundll32.exe');
+  assert.deepEqual(winCmd.args, ['url.dll,FileProtocolHandler', testUrl]);
+  assert.equal(getBrowserOpenCommand(testUrl, 'darwin').cmd, 'open');
+  assert.equal(getBrowserOpenCommand(testUrl, 'linux').cmd, 'xdg-open');
+
+  // 4. Normalized project in buildUrl & 302 redirect (and omitted for 'all') + CODEX_HOME does not trigger codex host detection
+  const htmlPath = path.join(dir, 'board.html');
+  fs.writeFileSync(htmlPath, '<!doctype html><html lang="zh-CN" data-theme="apollo"><head><title>B</title></head><body></body></html>');
+  const codexHomeOnly = path.join(dir, 'codex-home-only');
+  fs.mkdirSync(codexHomeOnly, { recursive: true });
+  fs.writeFileSync(path.join(codexHomeOnly, 'config.toml'), 'appearanceTheme = "dark"\n');
+  const board = createLocalBoardServer({
+    store,
+    handleRpcAsync: handleJsonRpcMessageAsync,
+    rpcOptions: { sessionState: { clientInfo: { name: 'other-client' } }, env: { CODEX_HOME: codexHomeOnly } },
+    appHtmlPath: htmlPath,
+    openBrowserFn: async () => ({ opened: true }),
+    autoOpen: false,
+  });
+  t.after(() => board.close());
+
+  const openPath = await board.openBoard({ project: subDir, status: 'active' });
+  const expectedKey = normalizeProject(subDir).projectKey;
+  assert.ok(openPath.url.includes(`project=${expectedKey}`));
+  assert.ok(!openPath.url.includes(encodeURIComponent(subDir)));
+  const r302 = await fetch(openPath.url, { redirect: 'manual' });
+  assert.equal(r302.status, 302);
+  const rLoc = r302.headers.get('location') || '';
+  assert.equal(rLoc, `/?project=${expectedKey}&status=active`);
+
+  const cookie = (r302.headers.get('set-cookie') || '').split(';')[0];
+  const pageHtml = await (await fetch(`http://127.0.0.1:${openPath.port}/`, { headers: { Cookie: cookie } })).text();
+  assert.match(pageHtml, /name="pass-on-host" content="local"/);
+
+  const openAll = await board.openBoard({ project: 'all' });
+  assert.doesNotMatch(openAll.url, /project=/);
+
+  // mcp-server: standalone CODEX_HOME must NOT force codex sourceTool
+  const relayNonCodex = await handleJsonRpcMessageAsync(
+    store,
+    {
+      jsonrpc: '2.0',
+      id: 99,
+      method: 'tools/call',
+      params: { name: 'handoff_relay', arguments: { project: 'plain-proj', title: '普通宿主', skipGitSnapshot: true, skipSeenItRefs: true } },
+    },
+    { sessionState: { clientInfo: { name: 'other-client' } }, env: { CODEX_HOME: codexHomeOnly } }
+  );
+  assert.notEqual(relayNonCodex.result.structuredContent.handoff.sourceTool, 'codex');
+
+  // 5. Background heartbeat & reuse window + UI host-theme respect
+  assert.equal(TAB_REUSE_WINDOW_MS, 150_000);
+  const uiHtml = fs.readFileSync(path.join(REPO_ROOT, 'ui', 'app.html'), 'utf8');
+  assert.match(uiHtml, /heartbeatTimer\s*=\s*setInterval\(\(\)\s*=>\s*\{\s*sendBoardPresence\('heartbeat'\);\s*\},\s*20000\)/);
+  assert.match(uiHtml, /function detectInitialHostTheme\(\)[\s\S]*getAttribute\('data-host-theme'\)/);
+  assert.doesNotMatch(uiHtml.split('\n')[1], /data-host-theme="light"/);
+
+  // 6. Codex reminder without explicit session_id tells user to say 「换个新窗继续」 instead of promising 「好」
+  const noSidDir = path.join(dir, 'no-sid-project');
+  fs.mkdirSync(noSidDir, { recursive: true });
+  const noSidSessions = path.join(dir, 'no-sid-sessions');
+  fs.mkdirSync(noSidSessions, { recursive: true });
+  fs.writeFileSync(
+    path.join(noSidSessions, 'rollout-nosid.jsonl'),
+    [
+      JSON.stringify({ type: 'session_meta', payload: { session_id: 'sess-nosid', cwd: noSidDir } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'context_compacted' } }),
+      '',
+    ].join('\n'),
+    'utf8'
+  );
+  const noSidReminder = runHook(
+    'hooks/pre-invocation.mjs',
+    { hook_event_name: 'UserPromptSubmit', cwd: noSidDir, prompt: '帮我继续写代码' },
+    { PASS_ON_HOME: path.join(dir, 'store-nosid'), PASS_ON_CODEX_SESSIONS_DIR: noSidSessions }
+  );
+  const reminderText = noSidReminder?.hookSpecificOutput?.additionalContext || '';
+  assert.match(reminderText, /换个新窗继续/);
+  assert.doesNotMatch(reminderText, /回复「好」/);
 });

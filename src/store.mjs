@@ -33,6 +33,26 @@ function slugifyAscii(text) {
   return slug || 'proj';
 }
 
+function resolveGitRootIfExists(startPath) {
+  let dir = startPath;
+  try {
+    const stat = fs.statSync(dir);
+    if (!stat.isDirectory()) dir = path.dirname(dir);
+  } catch {
+    return startPath;
+  }
+  let current = dir;
+  for (let i = 0; i < 16; i += 1) {
+    if (fs.existsSync(path.join(current, '.git'))) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  return dir;
+}
+
 export function normalizeProject(project) {
   if (typeof project !== 'string' || !project.trim()) {
     return {
@@ -51,7 +71,15 @@ export function normalizeProject(project) {
   }
 
   const looksLikePath = raw.includes('/') || raw.includes('\\');
-  const normalized = looksLikePath ? path.resolve(raw).replace(/[\\/]+$/, '') : raw;
+  let normalized = looksLikePath ? path.resolve(raw).replace(/[\\/]+$/, '') : raw;
+  if (looksLikePath && fs.existsSync(normalized)) {
+    try {
+      normalized = fs.realpathSync(normalized).replace(/[\\/]+$/, '');
+    } catch {
+      // Keep path.resolve fallback
+    }
+    normalized = resolveGitRootIfExists(normalized).replace(/[\\/]+$/, '');
+  }
   const label = looksLikePath ? path.basename(normalized) || normalized : raw;
   const slug = slugifyAscii(label);
   const hash8 = crypto.createHash('sha1').update(normalized.toLowerCase()).digest('hex').slice(0, 8);
@@ -61,6 +89,21 @@ export function normalizeProject(project) {
     projectLabel: label,
     projectSlug: projectKey,
   };
+}
+
+export function getProjectKeyCandidates(project) {
+  const canonical = normalizeProject(project).projectKey;
+  if (typeof project !== 'string' || !project.trim()) return [canonical];
+  const raw = project.trim();
+  if (PROJECT_KEY_RE.test(raw)) return [canonical];
+  const looksLikePath = raw.includes('/') || raw.includes('\\');
+  if (!looksLikePath) return [canonical];
+  const legacyNormalized = path.resolve(raw).replace(/[\\/]+$/, '');
+  const legacyLabel = path.basename(legacyNormalized) || legacyNormalized;
+  const legacySlug = slugifyAscii(legacyLabel);
+  const legacyHash8 = crypto.createHash('sha1').update(legacyNormalized.toLowerCase()).digest('hex').slice(0, 8);
+  const legacyKey = `${legacySlug}-${legacyHash8}`;
+  return legacyKey === canonical ? [canonical] : [canonical, legacyKey];
 }
 
 function generateId(prefix) {
@@ -172,7 +215,49 @@ export function createPassOnStore({ baseDir } = {}) {
   const dbPath = path.join(homeDir, 'pass-on.sqlite');
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA busy_timeout = 5000;');
   db.exec('PRAGMA foreign_keys = ON;');
+
+  let txDepth = 0;
+  let txCreatedMirrors = [];
+  let txDeferredUnlinks = [];
+
+  function withImmediateTransaction(fn) {
+    if (txDepth > 0) {
+      txDepth += 1;
+      try {
+        return fn();
+      } finally {
+        txDepth -= 1;
+      }
+    }
+    db.exec('BEGIN IMMEDIATE');
+    txDepth = 1;
+    txCreatedMirrors = [];
+    txDeferredUnlinks = [];
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      const toUnlink = txDeferredUnlinks;
+      txCreatedMirrors = [];
+      txDeferredUnlinks = [];
+      txDepth = 0;
+      for (const fp of toUnlink) safeUnlink(fp);
+      return result;
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Ignore rollback failure
+      }
+      const toRollback = txCreatedMirrors;
+      txCreatedMirrors = [];
+      txDeferredUnlinks = [];
+      txDepth = 0;
+      for (const fp of toRollback) safeUnlink(fp);
+      throw err;
+    }
+  }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS handoffs (
@@ -361,8 +446,8 @@ export function createPassOnStore({ baseDir } = {}) {
 
     const markdownPath = writeMarkdownMirror(projectSlug, id, briefMarkdown);
 
-    db.exec('BEGIN');
-    try {
+    withImmediateTransaction(() => {
+      txCreatedMirrors.push(markdownPath);
       // Auto-supersede prior active legs in the same Relay Chain when adding an active leg
       if (status === 'active') {
         db.prepare(
@@ -409,12 +494,7 @@ export function createPassOnStore({ baseDir } = {}) {
       );
 
       syncFtsRow(id, title, goal, progressSummary, briefMarkdown);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      safeUnlink(markdownPath);
-      throw err;
-    }
+    });
 
     return getHandoff(id);
   }
@@ -449,24 +529,22 @@ export function createPassOnStore({ baseDir } = {}) {
       existing.estimatedTokensSaved || 0,
       estimateTokensSaved({ contextPercentBefore: nextPct, briefChars: briefMarkdown.length })
     );
-    db.prepare(`
-      UPDATE handoffs
-      SET progress_summary = ?, git_snapshot_json = ?, context_percent_before = ?, estimated_tokens_saved = ?, brief_markdown = ?, updated_at = ?
-      WHERE id = ?
-    `).run(
-      nextProgress,
-      JSON.stringify(nextGit || {}),
-      nextPct,
-      estimatedTokensSaved,
-      briefMarkdown,
-      nextUpdatedAt,
-      existing.id
-    );
-    db.prepare('DELETE FROM handoffs_fts WHERE handoff_id = ?').run(existing.id);
-    db.prepare(`
-      INSERT INTO handoffs_fts (handoff_id, title, goal, progress_summary, brief_markdown)
-      VALUES (?, ?, ?, ?, ?)
-    `).run(existing.id, existing.title, existing.goal, nextProgress, briefMarkdown);
+    withImmediateTransaction(() => {
+      db.prepare(`
+        UPDATE handoffs
+        SET progress_summary = ?, git_snapshot_json = ?, context_percent_before = ?, estimated_tokens_saved = ?, brief_markdown = ?, updated_at = ?
+        WHERE id = ?
+      `).run(
+        nextProgress,
+        JSON.stringify(nextGit || {}),
+        nextPct,
+        estimatedTokensSaved,
+        briefMarkdown,
+        nextUpdatedAt,
+        existing.id
+      );
+      syncFtsRow(existing.id, existing.title, existing.goal, nextProgress, briefMarkdown);
+    });
     if (existing.markdownPath) {
       try {
         fs.mkdirSync(path.dirname(existing.markdownPath), { recursive: true });
@@ -538,20 +616,25 @@ export function createPassOnStore({ baseDir } = {}) {
     }
     if (chainId) {
       if (status === 'active') {
-        const latest = db
-          .prepare('SELECT id FROM handoffs WHERE chain_id = ? ORDER BY step_index DESC, created_at DESC LIMIT 1')
-          .get(chainId);
-        if (!latest) {
+        const txRes = withImmediateTransaction(() => {
+          const latest = db
+            .prepare('SELECT id FROM handoffs WHERE chain_id = ? ORDER BY step_index DESC, created_at DESC LIMIT 1')
+            .get(chainId);
+          if (!latest) {
+            return { updated: 0, found: false };
+          }
+          const info1 = db
+            .prepare("UPDATE handoffs SET status = 'superseded', updated_at = ? WHERE chain_id = ? AND id != ?")
+            .run(now, chainId, latest.id);
+          const info2 = db
+            .prepare("UPDATE handoffs SET status = 'active', updated_at = ? WHERE id = ?")
+            .run(now, latest.id);
+          return { updated: Number(info1.changes || 0) + Number(info2.changes || 0), found: true };
+        });
+        if (!txRes.found) {
           return { updated: 0, chain: null };
         }
-        const info1 = db
-          .prepare("UPDATE handoffs SET status = 'superseded', updated_at = ? WHERE chain_id = ? AND id != ?")
-          .run(now, chainId, latest.id);
-        const info2 = db
-          .prepare("UPDATE handoffs SET status = 'active', updated_at = ? WHERE id = ?")
-          .run(now, latest.id);
-        changed = Number(info1.changes || 0) + Number(info2.changes || 0);
-        return { updated: changed, chain: getRelayChain(chainId) };
+        return { updated: txRes.updated, chain: getRelayChain(chainId) };
       }
       const info = db.prepare('UPDATE handoffs SET status = ?, updated_at = ? WHERE chain_id = ?').run(status, now, chainId);
       changed = Number(info.changes || 0);
@@ -564,30 +647,32 @@ export function createPassOnStore({ baseDir } = {}) {
     let deletedHandoffs = 0;
     let deletedLessons = 0;
 
-    if (handoffId) {
-      const row = db.prepare('SELECT id, markdown_path FROM handoffs WHERE id = ?').get(handoffId);
-      if (row) {
-        db.prepare('DELETE FROM handoffs_fts WHERE handoff_id = ?').run(row.id);
-        db.prepare('DELETE FROM handoffs WHERE id = ?').run(row.id);
-        safeUnlink(row.markdown_path);
-        deletedHandoffs += 1;
+    withImmediateTransaction(() => {
+      if (handoffId) {
+        const row = db.prepare('SELECT id, markdown_path FROM handoffs WHERE id = ?').get(handoffId);
+        if (row) {
+          db.prepare('DELETE FROM handoffs_fts WHERE handoff_id = ?').run(row.id);
+          db.prepare('DELETE FROM handoffs WHERE id = ?').run(row.id);
+          if (row.markdown_path) txDeferredUnlinks.push(row.markdown_path);
+          deletedHandoffs += 1;
+        }
       }
-    }
 
-    if (chainId) {
-      const rows = db.prepare('SELECT id, markdown_path FROM handoffs WHERE chain_id = ?').all(chainId);
-      for (const row of rows) {
-        db.prepare('DELETE FROM handoffs_fts WHERE handoff_id = ?').run(row.id);
-        safeUnlink(row.markdown_path);
+      if (chainId) {
+        const rows = db.prepare('SELECT id, markdown_path FROM handoffs WHERE chain_id = ?').all(chainId);
+        for (const row of rows) {
+          db.prepare('DELETE FROM handoffs_fts WHERE handoff_id = ?').run(row.id);
+          if (row.markdown_path) txDeferredUnlinks.push(row.markdown_path);
+        }
+        const info = db.prepare('DELETE FROM handoffs WHERE chain_id = ?').run(chainId);
+        deletedHandoffs += Number(info.changes || 0);
       }
-      const info = db.prepare('DELETE FROM handoffs WHERE chain_id = ?').run(chainId);
-      deletedHandoffs += Number(info.changes || 0);
-    }
 
-    if (lessonId) {
-      const info = db.prepare('DELETE FROM lessons WHERE id = ?').run(lessonId);
-      deletedLessons += Number(info.changes || 0);
-    }
+      if (lessonId) {
+        const info = db.prepare('DELETE FROM lessons WHERE id = ?').run(lessonId);
+        deletedLessons += Number(info.changes || 0);
+      }
+    });
 
     return {
       deleted: deletedHandoffs + deletedLessons > 0,
@@ -597,14 +682,18 @@ export function createPassOnStore({ baseDir } = {}) {
   }
 
   function getCrossProjectPulse(currentProjectKey, limit = 2) {
+    const excludeKeys = (Array.isArray(currentProjectKey) ? currentProjectKey : [currentProjectKey])
+      .filter((k) => typeof k === 'string' && k);
+    if (excludeKeys.length === 0) excludeKeys.push('__none__');
+    const excludePlaceholders = excludeKeys.map(() => '?').join(', ');
     const cutoffIso = new Date(Date.now() - PULSE_WINDOW_MS).toISOString();
     const rows = db
       .prepare(
         `SELECT * FROM handoffs
-         WHERE project_key != ? AND updated_at >= ?
+         WHERE project_key NOT IN (${excludePlaceholders}) AND updated_at >= ?
          ORDER BY updated_at DESC`
       )
-      .all(currentProjectKey, cutoffIso);
+      .all(...excludeKeys, cutoffIso);
 
     const byChain = new Map();
     for (const row of rows) {
@@ -625,16 +714,18 @@ export function createPassOnStore({ baseDir } = {}) {
 
   function getProjectCatalog(project, { includeCrossProjectPulse = true, limit = 5 } = {}) {
     const { projectKey, projectLabel } = normalizeProject(project || 'default');
+    const projectKeys = getProjectKeyCandidates(project || 'default');
+    const placeholders = projectKeys.map(() => '?').join(', ');
     const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || 5)));
 
     const activeRows = db
       .prepare(
         `SELECT * FROM handoffs
-         WHERE project_key = ? AND status = 'active'
+         WHERE project_key IN (${placeholders}) AND status = 'active'
          ORDER BY updated_at DESC
          LIMIT ?`
       )
-      .all(projectKey, safeLimit);
+      .all(...projectKeys, safeLimit);
 
     const activeChains = activeRows.map((row) => ({
       chainId: row.chain_id,
@@ -645,7 +736,7 @@ export function createPassOnStore({ baseDir } = {}) {
       updatedAt: row.updated_at,
     }));
 
-    const crossProjectPulse = includeCrossProjectPulse ? getCrossProjectPulse(projectKey, 2) : [];
+    const crossProjectPulse = includeCrossProjectPulse ? getCrossProjectPulse(projectKeys, 2) : [];
 
     if (activeChains.length === 0 && crossProjectPulse.length === 0) {
       return {
@@ -695,7 +786,8 @@ export function createPassOnStore({ baseDir } = {}) {
     }
 
     const hasProjectFilter = Boolean(project && !includeOtherProjects);
-    const { projectKey } = hasProjectFilter ? normalizeProject(project) : { projectKey: null };
+    const projectKeys = hasProjectFilter ? getProjectKeyCandidates(project) : [];
+    const keyPlaceholders = projectKeys.map(() => '?').join(', ');
     const { ftsReady, ftsExpr, tokens } = sanitizeFtsQuery(q);
 
     let mode = 'like';
@@ -706,7 +798,7 @@ export function createPassOnStore({ baseDir } = {}) {
         const sql = hasProjectFilter
           ? `SELECT h.* FROM handoffs_fts f
              JOIN handoffs h ON h.id = f.handoff_id
-             WHERE handoffs_fts MATCH ? AND h.project_key = ?
+             WHERE handoffs_fts MATCH ? AND h.project_key IN (${keyPlaceholders})
              ORDER BY h.updated_at DESC
              LIMIT ?`
           : `SELECT h.* FROM handoffs_fts f
@@ -715,7 +807,7 @@ export function createPassOnStore({ baseDir } = {}) {
              ORDER BY h.updated_at DESC
              LIMIT ?`;
         rows = hasProjectFilter
-          ? db.prepare(sql).all(ftsExpr, projectKey, safeLimit)
+          ? db.prepare(sql).all(ftsExpr, ...projectKeys, safeLimit)
           : db.prepare(sql).all(ftsExpr, safeLimit);
         if (rows.length > 0) {
           mode = 'fts5';
@@ -737,8 +829,8 @@ export function createPassOnStore({ baseDir } = {}) {
         params.push(like, like, like, like, like);
       }
       if (hasProjectFilter) {
-        whereParts.push('project_key = ?');
-        params.push(projectKey);
+        whereParts.push(`project_key IN (${keyPlaceholders})`);
+        params.push(...projectKeys);
       }
       params.push(safeLimit);
       rows = db
@@ -758,8 +850,8 @@ export function createPassOnStore({ baseDir } = {}) {
         lParams.push(like, like, like);
       }
       if (hasProjectFilter) {
-        lWhere.push("(scope = 'global' OR origin_project = ?)");
-        lParams.push(projectKey);
+        lWhere.push(`(scope = 'global' OR origin_project IN (${keyPlaceholders}))`);
+        lParams.push(...projectKeys);
       }
       lParams.push(safeLimit);
       lessons = db
@@ -856,44 +948,50 @@ export function createPassOnStore({ baseDir } = {}) {
     const safeSurge = Math.max(1, Number(minUsageSurgePct) || 8);
     const nowIso = new Date(safeNow).toISOString();
 
-    const row = db
-      .prepare('SELECT last_reminded_at, last_compaction_count, last_usage_pct, turn_counter FROM monitor_state WHERE conversation_id = ?')
-      .get(convId);
+    return withImmediateTransaction(() => {
+      const row = db
+        .prepare('SELECT last_reminded_at, last_compaction_count, last_usage_pct, turn_counter FROM monitor_state WHERE conversation_id = ?')
+        .get(convId);
 
-    if (!row || !row.last_reminded_at) {
-      db.prepare(`
-        INSERT INTO monitor_state (conversation_id, last_reminded_at, last_compaction_count, last_usage_pct, turn_counter)
-        VALUES (?, ?, ?, ?, 0)
-        ON CONFLICT(conversation_id) DO UPDATE SET
-          last_reminded_at = excluded.last_reminded_at,
-          last_compaction_count = excluded.last_compaction_count,
-          last_usage_pct = excluded.last_usage_pct,
-          turn_counter = 0
-      `).run(convId, nowIso, count, safePct);
-      return true;
-    }
+      if (!row || !row.last_reminded_at) {
+        db.prepare(`
+          INSERT INTO monitor_state (conversation_id, last_reminded_at, last_compaction_count, last_usage_pct, turn_counter)
+          VALUES (?, ?, ?, ?, 0)
+          ON CONFLICT(conversation_id) DO UPDATE SET
+            last_reminded_at = excluded.last_reminded_at,
+            last_compaction_count = excluded.last_compaction_count,
+            last_usage_pct = excluded.last_usage_pct,
+            turn_counter = 0
+        `).run(convId, nowIso, count, safePct);
+        return true;
+      }
 
-    const lastMs = Date.parse(row.last_reminded_at);
-    const elapsed = Number.isFinite(lastMs) ? safeNow - lastMs : safeCooldown;
-    const prevCount = Number(row.last_compaction_count || 0);
-    const prevPct = typeof row.last_usage_pct === 'number' && Number.isFinite(row.last_usage_pct) ? row.last_usage_pct : null;
-    const nextTurn = Number(row.turn_counter || 0) + 1;
+      const lastMs = Date.parse(row.last_reminded_at);
+      const elapsed = Number.isFinite(lastMs) ? safeNow - lastMs : safeCooldown;
+      const prevCount = Number(row.last_compaction_count || 0);
+      const prevPct = typeof row.last_usage_pct === 'number' && Number.isFinite(row.last_usage_pct) ? row.last_usage_pct : null;
+      const prevTurn = Number(row.turn_counter || 0);
+      const nextTurn = prevTurn + 1;
 
-    const cooldownPassed = elapsed >= safeCooldown;
-    const compactionEscalated = count > prevCount && nextTurn >= 2;
-    const usageSurged = safePct !== null && prevPct !== null && safePct - prevPct >= safeSurge && nextTurn >= 2;
+      const cooldownPassed = elapsed >= safeCooldown;
+      const compactionEscalated = count > prevCount && nextTurn >= 2;
+      const usageSurged = safePct !== null && prevPct !== null && safePct - prevPct >= safeSurge && nextTurn >= 2;
 
-    if (cooldownPassed || compactionEscalated || usageSurged) {
-      db.prepare(`
-        UPDATE monitor_state
-        SET last_reminded_at = ?, last_compaction_count = ?, last_usage_pct = ?, turn_counter = 0
-        WHERE conversation_id = ?
-      `).run(nowIso, Math.max(count, prevCount), safePct ?? prevPct, convId);
-      return true;
-    }
+      if (cooldownPassed || compactionEscalated || usageSurged) {
+        db.prepare(`
+          UPDATE monitor_state
+          SET last_reminded_at = ?, last_compaction_count = ?, last_usage_pct = ?, turn_counter = 0
+          WHERE conversation_id = ?
+        `).run(nowIso, Math.max(count, prevCount), safePct ?? prevPct, convId);
+        return true;
+      }
 
-    db.prepare('UPDATE monitor_state SET turn_counter = ? WHERE conversation_id = ?').run(nextTurn, convId);
-    return false;
+      // Skip redundant writes once past the confirmation/escalation window (turn_counter >= 2)
+      if (prevTurn < 2) {
+        db.prepare('UPDATE monitor_state SET turn_counter = ? WHERE conversation_id = ?').run(Math.min(2, nextTurn), convId);
+      }
+      return false;
+    });
   }
 
   function hasRecentHeavyReminder(conversationId, { windowMs = 10 * 60 * 1000, nowMs = Date.now() } = {}) {
@@ -1007,102 +1105,104 @@ export function createPassOnStore({ baseDir } = {}) {
     let skipped = 0;
     const items = [];
 
-    for (const item of ordered) {
-      const convId = item.sourceConversationId;
-      const existing = byConvId.get(convId);
-      const nextUpdatedAt = typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString();
+    withImmediateTransaction(() => {
+      for (const item of ordered) {
+        const convId = item.sourceConversationId;
+        const existing = byConvId.get(convId);
+        const nextUpdatedAt = typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : new Date().toISOString();
 
-      if (existing) {
-        const nextProgress = String(item.progressSummary || '').trim();
-        const canAutoUpdate =
-          existing.sourceTool === 'antigravity-history' &&
-          Boolean(nextProgress) &&
-          !GENERIC_SCAN_PROGRESS.has(nextProgress) &&
-          isTimestampNewer(nextUpdatedAt, existing.updatedAt);
-        if (canAutoUpdate) {
-          const refreshed = refreshHandoffProgress(existing.id, {
-            progressSummary: nextProgress,
-            updatedAt: nextUpdatedAt,
-            contextPercentBefore:
-              typeof item.contextPercentBefore === 'number' && Number.isFinite(item.contextPercentBefore)
-                ? item.contextPercentBefore
-                : undefined,
-          });
-          if (refreshed) {
-            existing.progressSummary = refreshed.progressSummary;
-            existing.briefMarkdown = refreshed.briefMarkdown;
-            existing.updatedAt = refreshed.updatedAt;
-            updated += 1;
-            items.push(refreshed);
+        if (existing) {
+          const nextProgress = String(item.progressSummary || '').trim();
+          const canAutoUpdate =
+            existing.sourceTool === 'antigravity-history' &&
+            Boolean(nextProgress) &&
+            !GENERIC_SCAN_PROGRESS.has(nextProgress) &&
+            isTimestampNewer(nextUpdatedAt, existing.updatedAt);
+          if (canAutoUpdate) {
+            const refreshed = refreshHandoffProgress(existing.id, {
+              progressSummary: nextProgress,
+              updatedAt: nextUpdatedAt,
+              contextPercentBefore:
+                typeof item.contextPercentBefore === 'number' && Number.isFinite(item.contextPercentBefore)
+                  ? item.contextPercentBefore
+                  : undefined,
+            });
+            if (refreshed) {
+              existing.progressSummary = refreshed.progressSummary;
+              existing.briefMarkdown = refreshed.briefMarkdown;
+              existing.updatedAt = refreshed.updatedAt;
+              updated += 1;
+              items.push(refreshed);
+            } else {
+              skipped += 1;
+            }
           } else {
             skipped += 1;
           }
-        } else {
-          skipped += 1;
+          continue;
         }
-        continue;
+
+        const itemProjectCandidates = getProjectKeyCandidates(item.project || 'Antigravity');
+        const rawParentRef = item.parentConversationId ? byConvId.get(item.parentConversationId) : null;
+        const parentRef =
+          rawParentRef &&
+          itemProjectCandidates.includes(rawParentRef.projectKey) &&
+          !claimedParents.has(rawParentRef.id)
+            ? rawParentRef
+            : null;
+        if (parentRef) {
+          claimedParents.add(parentRef.id);
+        }
+        const turnCount = Math.max(1, Number(item.userTurnCount) || 1);
+        const contextPercentBefore =
+          typeof item.contextPercentBefore === 'number' && Number.isFinite(item.contextPercentBefore)
+            ? item.contextPercentBefore
+            : item.isHandoff
+              ? 68
+              : Math.min(85, Math.max(18, turnCount * 8));
+        const modelContextWindow =
+          typeof item.maxTokens === 'number' && Number.isFinite(item.maxTokens) && item.maxTokens > 0
+            ? item.maxTokens
+            : 200000;
+
+        const saved = saveHandoff({
+          project: item.project || 'Antigravity',
+          title: item.title || `历史会话 ${convId.slice(0, 8)}`,
+          goal: item.goal || '',
+          progressSummary: item.progressSummary || '',
+          nextSteps: Array.isArray(item.nextSteps) ? item.nextSteps : [],
+          decisions: Array.isArray(item.decisions) ? item.decisions : [],
+          deadEnds: Array.isArray(item.deadEnds) ? item.deadEnds : [],
+          keyFiles: Array.isArray(item.keyFiles) ? item.keyFiles : [],
+          chainId: parentRef?.chainId,
+          parentHandoffId: parentRef?.id,
+          sourceTool: item.sourceTool || 'antigravity-history',
+          sourceConversationId: convId,
+          contextPercentBefore,
+          modelContextWindow,
+          estimatedTokensSaved:
+            typeof item.usedTokens === 'number' && Number.isFinite(item.usedTokens) && item.usedTokens > 0
+              ? Math.max(0, Math.round(item.usedTokens - 600))
+              : undefined,
+          createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nextUpdatedAt,
+          updatedAt: nextUpdatedAt,
+        });
+
+        byConvId.set(convId, {
+          id: saved.id,
+          chainId: saved.chainId,
+          projectKey: saved.projectKey,
+          sourceTool: saved.sourceTool,
+          title: saved.title,
+          goal: saved.goal,
+          progressSummary: saved.progressSummary,
+          briefMarkdown: saved.briefMarkdown,
+          updatedAt: saved.updatedAt,
+        });
+        imported += 1;
+        items.push(saved);
       }
-
-      const itemProjectNorm = normalizeProject(item.project || 'Antigravity');
-      const rawParentRef = item.parentConversationId ? byConvId.get(item.parentConversationId) : null;
-      const parentRef =
-        rawParentRef &&
-        rawParentRef.projectKey === itemProjectNorm.projectKey &&
-        !claimedParents.has(rawParentRef.id)
-          ? rawParentRef
-          : null;
-      if (parentRef) {
-        claimedParents.add(parentRef.id);
-      }
-      const turnCount = Math.max(1, Number(item.userTurnCount) || 1);
-      const contextPercentBefore =
-        typeof item.contextPercentBefore === 'number' && Number.isFinite(item.contextPercentBefore)
-          ? item.contextPercentBefore
-          : item.isHandoff
-            ? 68
-            : Math.min(85, Math.max(18, turnCount * 8));
-      const modelContextWindow =
-        typeof item.maxTokens === 'number' && Number.isFinite(item.maxTokens) && item.maxTokens > 0
-          ? item.maxTokens
-          : 200000;
-
-      const saved = saveHandoff({
-        project: item.project || 'Antigravity',
-        title: item.title || `历史会话 ${convId.slice(0, 8)}`,
-        goal: item.goal || '',
-        progressSummary: item.progressSummary || '',
-        nextSteps: Array.isArray(item.nextSteps) ? item.nextSteps : [],
-        decisions: Array.isArray(item.decisions) ? item.decisions : [],
-        deadEnds: Array.isArray(item.deadEnds) ? item.deadEnds : [],
-        keyFiles: Array.isArray(item.keyFiles) ? item.keyFiles : [],
-        chainId: parentRef?.chainId,
-        parentHandoffId: parentRef?.id,
-        sourceTool: item.sourceTool || 'antigravity-history',
-        sourceConversationId: convId,
-        contextPercentBefore,
-        modelContextWindow,
-        estimatedTokensSaved:
-          typeof item.usedTokens === 'number' && Number.isFinite(item.usedTokens) && item.usedTokens > 0
-            ? Math.max(0, Math.round(item.usedTokens - 600))
-            : undefined,
-        createdAt: typeof item.createdAt === 'string' && item.createdAt ? item.createdAt : nextUpdatedAt,
-        updatedAt: nextUpdatedAt,
-      });
-
-      byConvId.set(convId, {
-        id: saved.id,
-        chainId: saved.chainId,
-        projectKey: saved.projectKey,
-        sourceTool: saved.sourceTool,
-        title: saved.title,
-        goal: saved.goal,
-        progressSummary: saved.progressSummary,
-        briefMarkdown: saved.briefMarkdown,
-        updatedAt: saved.updatedAt,
-      });
-      imported += 1;
-      items.push(saved);
-    }
+    });
 
     return {
       imported,
@@ -1330,16 +1430,17 @@ export function createPassOnStore({ baseDir } = {}) {
       totalLessons: allLessons.length,
     };
 
-    const projectFilter =
+    const projectFilterKeys =
       typeof project === 'string' && project.trim() && project.trim() !== 'all'
-        ? normalizeProject(project.trim()).projectKey
+        ? getProjectKeyCandidates(project.trim())
         : null;
+    const projectFilterSet = projectFilterKeys ? new Set(projectFilterKeys) : null;
     const statusFilter =
       typeof status === 'string' && VALID_STATUSES.includes(status) ? status : 'all';
     const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
 
     const filteredChains = allChains.filter((chain) => {
-      if (projectFilter && chain.projectKey !== projectFilter) return false;
+      if (projectFilterSet && !projectFilterSet.has(chain.projectKey)) return false;
       if (statusFilter !== 'all' && chain.status !== statusFilter) return false;
       if (q) {
         const hay = [
@@ -1355,7 +1456,7 @@ export function createPassOnStore({ baseDir } = {}) {
     });
 
     const projects = Array.from(projectMap.values()).sort((a, b) => b.activeCount - a.activeCount || b.totalCount - a.totalCount);
-    const pulseBaseProject = projectFilter || projects[0]?.projectKey || '__none__';
+    const pulseBaseProject = projectFilterKeys || projects[0]?.projectKey || '__none__';
     const crossProjectPulse = getCrossProjectPulse(pulseBaseProject, 3);
 
     return {
